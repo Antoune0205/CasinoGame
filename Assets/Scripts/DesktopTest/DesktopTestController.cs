@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Oculus.Interaction;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.XR;
 
@@ -11,6 +12,8 @@ using UnityEngine.XR;
 //   W A S D (Z Q S D on AZERTY)  move        Shift   move faster
 //   Hold right mouse button      look around
 //   Left click on a button       press it (same as a VR poke)
+//   Hold left click on an object grab it (chip, card, glass), release to drop
+//   E (holding a glass)          bring it to your mouth to drink
 //   F1                           show / hide help
 // Turn it off: set Enabled to false below, or delete the DesktopTest folder.
 public class DesktopTestController : MonoBehaviour
@@ -21,6 +24,7 @@ public class DesktopTestController : MonoBehaviour
     private const float RunSpeed = 6f;
     private const float LookSensitivity = 0.15f;
     private const float ClickRadius = 0.25f;   // how close to the cursor ray a button must be (m)
+    private const float GrabReach = 4f;        // how far away an object can be grabbed (m)
 
     private Camera cam;
     private float yaw, pitch;
@@ -29,6 +33,8 @@ public class DesktopTestController : MonoBehaviour
     private float lastActionTime = -10f;
     private readonly List<Behaviour> disabled = new List<Behaviour>();
     private bool seated;   // sitting at a game table (CasinoPlayer.Sit): no walking
+    private Rigidbody held;           // object being grabbed (left mouse held down)
+    private Vector3 lastHeldPos;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Init()
@@ -45,6 +51,8 @@ public class DesktopTestController : MonoBehaviour
         cam.nearClipPlane = 0.05f;
         cam.fieldOfView = 75f;   // wider, closer to a VR headset
         cam.depth = 100;
+        cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;   // bar drunk effect, neons
+        gameObject.tag = "MainCamera";   // the bar uses Camera.main as the head to detect drinking
         gameObject.AddComponent<AudioListener>();
         SceneManager.sceneLoaded += OnSceneLoaded;
         CasinoPlayer.Moved += OnPlayerMoved;
@@ -77,11 +85,12 @@ public class DesktopTestController : MonoBehaviour
     private void TakeOverScene()
     {
         disabled.Clear();
-        Camera start = Camera.main;
+        held = null;
+        Camera start = null;   // the scene's VR camera (not Camera.main: that is this camera now)
         foreach (var c in Camera.allCameras)
         {
             if (c == cam) continue;
-            if (start == null) start = c;
+            if (start == null || (c.CompareTag("MainCamera") && !start.CompareTag("MainCamera"))) start = c;
             c.enabled = false;
             disabled.Add(c);
         }
@@ -110,6 +119,10 @@ public class DesktopTestController : MonoBehaviour
         if (takeOverIn > 0 && --takeOverIn == 0) TakeOverScene();
         if (kb == null || mouse == null) return;
 
+        // The mouse always stays visible and free in this mode.
+        if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
+        if (!Cursor.visible) Cursor.visible = true;
+
         // Keep the VR cameras off (some rigs re-enable them).
         foreach (var b in disabled) if (b != null && b.enabled) b.enabled = false;
 
@@ -137,7 +150,49 @@ public class DesktopTestController : MonoBehaviour
             transform.position += move * speed * Time.deltaTime;
         }
 
-        if (mouse.leftButton.wasPressedThisFrame) Click(mouse.position.ReadValue());
+        if (mouse.leftButton.wasPressedThisFrame)
+        {
+            Vector2 p = mouse.position.ReadValue();
+            if (!TryGrab(cam.ScreenPointToRay(p))) Click(p);
+        }
+        if (mouse.leftButton.wasReleasedThisFrame) Drop();
+        if (held != null) Carry(kb.eKey.isPressed);
+    }
+
+    // Left click on a grabbable object (chip, card, glass): pick it up until the button is released.
+    private bool TryGrab(Ray ray)
+    {
+        if (!Physics.Raycast(ray, out RaycastHit hit, GrabReach, ~0, QueryTriggerInteraction.Ignore)) return false;
+        var rb = hit.rigidbody;
+        if (rb == null) return false;
+        if (rb.GetComponentInChildren<Grabbable>() == null && rb.GetComponentInParent<Grabbable>() == null) return false;
+        held = rb;
+        held.isKinematic = true;
+        lastHeldPos = held.position;
+        Report("Grabbed " + rb.name + (showHelp ? "   (hold E to drink a glass)" : ""));
+        return true;
+    }
+
+    // Held object floats in front of the camera; with E it goes to the mouth and tilts (the bar drinks it).
+    private void Carry(bool drinking)
+    {
+        Vector3 flatForward = Quaternion.Euler(0, yaw, 0) * Vector3.forward;
+        Vector3 target = drinking
+            ? transform.position + flatForward * 0.12f - Vector3.up * 0.1f
+            : transform.position + transform.forward * 0.5f - Vector3.up * 0.1f;
+        Quaternion rot = Quaternion.Euler(drinking ? -65f : 0f, yaw, 0f);
+        lastHeldPos = held.position;
+        held.MovePosition(Vector3.Lerp(held.position, target, Time.deltaTime * (drinking ? 4f : 12f)));
+        held.MoveRotation(Quaternion.Slerp(held.rotation, rot, Time.deltaTime * (drinking ? 3f : 10f)));
+    }
+
+    // Release: the object falls (and keeps a bit of the throw speed).
+    private void Drop()
+    {
+        if (held == null) return;
+        held.isKinematic = false;
+        held.linearVelocity = (held.position - lastHeldPos) / Mathf.Max(Time.deltaTime, 0.001f) * 0.5f;
+        held = null;
     }
 
     // Left click: find the poke button nearest to the cursor ray and fire it like a VR poke.
@@ -215,12 +270,14 @@ public class DesktopTestController : MonoBehaviour
     {
         if (showHelp)
         {
-            GUI.Box(new Rect(10, 10, 330, 92), GUIContent.none);
-            GUI.Label(new Rect(18, 14, 320, 90),
+            GUI.Box(new Rect(10, 10, 360, 124), GUIContent.none);
+            GUI.Label(new Rect(18, 14, 350, 122),
                 "DESKTOP TEST MODE (no headset)\n" +
                 (seated ? "Seated: you can only look around\n" : "WASD / ZQSD: move   Shift: faster\n") +
                 "Hold right mouse: look around\n" +
-                "Left click a button: press it   F1: hide");
+                "Left click a button: press it   F1: hide\n" +
+                "Hold left click on an object: grab it\n" +
+                "E (holding a glass): drink   Bar: B beer, C cocktail");
         }
         if (Time.time - lastActionTime < 2f)
             GUI.Label(new Rect(10, Screen.height - 30, 400, 24), lastAction);
