@@ -1,26 +1,94 @@
 using System;
 using UnityEngine;
 
-// Portefeuille partage par toutes les machines et tables (credits du joueur).
+// The player's money, shared by all scenes (static class: survives scene changes).
+//  - Account: money in the bank account (withdrawn at the ATM).
+//  - Chips:   number of chips of each type. Credits = total chip value, used by the games.
 public static class CasinoBank
 {
-    public static int Credits { get; private set; } = 1000;
+    // Chip types (same colours/values as the casino chips).
+    public static readonly int[] ChipValues = { 1, 5, 10, 25, 100 };
+    public static readonly string[] ChipNames = { "White", "Red", "Blue", "Green", "Black" };
+    public static int ChipTypes => ChipValues.Length;
+
+    public const int StartAccount = 1000;   // money in the account at the start
+    public const int StartChipValue = 0;    // chip value at the start (0 = must visit an ATM first)
+
+    public static int Account { get; private set; } = StartAccount;
+    private static int[] chips = new int[ChipValues.Length];
+
     public static event Action Changed;
 
-    public static bool TryBet(int amount)
+    public static int ChipCount(int type) => chips[type];
+
+    // Total value of the player's chips (what the games call "Credits").
+    public static int Credits
     {
-        if (Credits < amount) return false;
-        Credits -= amount;
+        get
+        {
+            int total = 0;
+            for (int i = 0; i < chips.Length; i++) total += chips[i] * ChipValues[i];
+            return total;
+        }
+    }
+
+    // ATM: takes the order's value from the account and gives the chips.
+    public static bool BuyChips(int[] order)
+    {
+        int total = 0;
+        for (int i = 0; i < chips.Length; i++) total += Mathf.Max(0, order[i]) * ChipValues[i];
+        if (total <= 0 || total > Account) return false;
+
+        Account -= total;
+        for (int i = 0; i < chips.Length; i++) chips[i] += Mathf.Max(0, order[i]);
         Changed?.Invoke();
         return true;
     }
 
+    // Games: pays a bet with the smallest chips first, giving change if needed.
+    public static bool TryBet(int amount)
+    {
+        if (amount <= 0) return true;
+        if (Credits < amount) return false;
+
+        int remaining = amount;
+        for (int i = 0; i < chips.Length && remaining > 0; i++)
+        {
+            while (chips[i] > 0 && remaining > 0)
+            {
+                chips[i]--;
+                remaining -= ChipValues[i];
+            }
+        }
+        if (remaining < 0) AddChips(-remaining);   // change
+        Changed?.Invoke();
+        return true;
+    }
+
+    // Games: winnings paid in chips (largest first).
     public static void Win(int amount)
     {
-        Credits += amount;
+        if (amount <= 0) return;
+        AddChips(amount);
         Changed?.Invoke();
     }
 
+    private static void AddChips(int amount)
+    {
+        for (int i = chips.Length - 1; i >= 0 && amount > 0; i--)
+        {
+            int n = amount / ChipValues[i];
+            chips[i] += n;
+            amount -= n * ChipValues[i];
+        }
+    }
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetOnPlay() { Credits = 1000; Changed = null; }
+    private static void ResetOnPlay()
+    {
+        Account = StartAccount;
+        chips = new int[ChipValues.Length];
+        AddChips(StartChipValue);
+        Changed = null;
+    }
 }

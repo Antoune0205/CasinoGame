@@ -42,6 +42,7 @@ public class DesktopTestController : MonoBehaviour
     {
         cam = gameObject.AddComponent<Camera>();
         cam.nearClipPlane = 0.05f;
+        cam.fieldOfView = 75f;   // wider, closer to a VR headset
         cam.depth = 100;
         gameObject.AddComponent<AudioListener>();
         SceneManager.sceneLoaded += OnSceneLoaded;
@@ -50,7 +51,9 @@ public class DesktopTestController : MonoBehaviour
 
     private void OnDestroy() { SceneManager.sceneLoaded -= OnSceneLoaded; }
 
-    private void OnSceneLoaded(Scene s, LoadSceneMode m) { if (m == LoadSceneMode.Single) TakeOverScene(); }
+    // Wait a few frames after a scene change so scripts (ATM spawn / return) can move the player first.
+    private int takeOverIn;
+    private void OnSceneLoaded(Scene s, LoadSceneMode m) { if (m == LoadSceneMode.Single) takeOverIn = 5; }
 
     // Start where the VR camera is, and switch off the scene's own cameras / listeners.
     private void TakeOverScene()
@@ -64,7 +67,7 @@ public class DesktopTestController : MonoBehaviour
             c.enabled = false;
             disabled.Add(c);
         }
-        foreach (var l in FindObjectsByType<AudioListener>(FindObjectsSortMode.None))
+        foreach (var l in FindObjectsByType<AudioListener>())
         {
             if (l.gameObject == gameObject) continue;
             l.enabled = false;
@@ -75,7 +78,8 @@ public class DesktopTestController : MonoBehaviour
         if (pos.y < 0.5f) pos.y += 1.6f;   // VR rig without a headset often sits at floor level
         transform.position = pos;
         yaw = start != null ? start.transform.eulerAngles.y : 0f;
-        pitch = 0f;
+        var spawn = FindAnyObjectByType<AtmRoomSpawn>();   // ATM room: look down a bit to see the keypad
+        pitch = spawn != null ? spawn.DesktopPitch : 0f;
         transform.rotation = Quaternion.Euler(pitch, yaw, 0);
     }
 
@@ -83,6 +87,7 @@ public class DesktopTestController : MonoBehaviour
     {
         var kb = Keyboard.current;
         var mouse = Mouse.current;
+        if (takeOverIn > 0 && --takeOverIn == 0) TakeOverScene();
         if (kb == null || mouse == null) return;
 
         // Keep the VR cameras off (some rigs re-enable them).
@@ -125,13 +130,13 @@ public class DesktopTestController : MonoBehaviour
         float bestScore = float.MaxValue;
 
         // Poke buttons from the Meta Interaction SDK (what a finger poke triggers).
-        foreach (var w in FindObjectsByType<InteractableUnityEventWrapper>(FindObjectsSortMode.None))
+        foreach (var w in FindObjectsByType<InteractableUnityEventWrapper>())
         {
             if (w.GetComponentInParent<PokeInteractable>() == null && w.GetComponentInChildren<PokeInteractable>() == null) continue;
             Score(w, ray, maxDist, ref best, ref bestScore);
         }
         // CasinoButtons without a wrapper.
-        foreach (var b in FindObjectsByType<CasinoButton>(FindObjectsSortMode.None))
+        foreach (var b in FindObjectsByType<CasinoButton>())
         {
             if (b.GetComponentInParent<InteractableUnityEventWrapper>() != null || b.GetComponentInChildren<InteractableUnityEventWrapper>() != null) continue;
             Score(b, ray, maxDist, ref best, ref bestScore);
