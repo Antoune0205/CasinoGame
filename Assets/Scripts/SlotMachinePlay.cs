@@ -24,6 +24,7 @@ public class SlotMachinePlay : MonoBehaviour
         if (infoText != null && !spinning) infoText.text = "Bet " + bet + "  |  Credits " + CasinoBank.Credits;
     }
 
+    [ContextMenu("Play")]
     public void Play()
     {
         if (spinning) return;

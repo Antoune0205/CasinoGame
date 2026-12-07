@@ -1,0 +1,190 @@
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using Oculus.Interaction;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
+using UnityEngine.XR;
+
+// TEST ONLY - editor only, never included in builds (.apk).
+// When no VR headset is active, replaces the VR camera with a desktop camera:
+//   W A S D (Z Q S D on AZERTY)  move        Shift   move faster
+//   Hold right mouse button      look around
+//   Left click on a button       press it (same as a VR poke)
+//   F1                           show / hide help
+// Turn it off: set Enabled to false below, or delete the DesktopTest folder.
+public class DesktopTestController : MonoBehaviour
+{
+    private static readonly bool Enabled = true;
+
+    private const float WalkSpeed = 2.5f;
+    private const float RunSpeed = 6f;
+    private const float LookSensitivity = 0.15f;
+    private const float ClickRadius = 0.25f;   // how close to the cursor ray a button must be (m)
+
+    private Camera cam;
+    private float yaw, pitch;
+    private bool showHelp = true;
+    private string lastAction = "";
+    private float lastActionTime = -10f;
+    private readonly List<Behaviour> disabled = new List<Behaviour>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void Init()
+    {
+        if (!Enabled || XRSettings.isDeviceActive) return;   // headset active -> do nothing
+        var go = new GameObject("[DesktopTestController]");
+        DontDestroyOnLoad(go);
+        go.AddComponent<DesktopTestController>();
+    }
+
+    private void Awake()
+    {
+        cam = gameObject.AddComponent<Camera>();
+        cam.nearClipPlane = 0.05f;
+        cam.depth = 100;
+        gameObject.AddComponent<AudioListener>();
+        SceneManager.sceneLoaded += OnSceneLoaded;
+        TakeOverScene();
+    }
+
+    private void OnDestroy() { SceneManager.sceneLoaded -= OnSceneLoaded; }
+
+    private void OnSceneLoaded(Scene s, LoadSceneMode m) { if (m == LoadSceneMode.Single) TakeOverScene(); }
+
+    // Start where the VR camera is, and switch off the scene's own cameras / listeners.
+    private void TakeOverScene()
+    {
+        disabled.Clear();
+        Camera start = Camera.main;
+        foreach (var c in Camera.allCameras)
+        {
+            if (c == cam) continue;
+            if (start == null) start = c;
+            c.enabled = false;
+            disabled.Add(c);
+        }
+        foreach (var l in FindObjectsByType<AudioListener>(FindObjectsSortMode.None))
+        {
+            if (l.gameObject == gameObject) continue;
+            l.enabled = false;
+            disabled.Add(l);
+        }
+
+        Vector3 pos = start != null ? start.transform.position : new Vector3(0, 1.7f, 0);
+        if (pos.y < 0.5f) pos.y += 1.6f;   // VR rig without a headset often sits at floor level
+        transform.position = pos;
+        yaw = start != null ? start.transform.eulerAngles.y : 0f;
+        pitch = 0f;
+        transform.rotation = Quaternion.Euler(pitch, yaw, 0);
+    }
+
+    private void Update()
+    {
+        var kb = Keyboard.current;
+        var mouse = Mouse.current;
+        if (kb == null || mouse == null) return;
+
+        // Keep the VR cameras off (some rigs re-enable them).
+        foreach (var b in disabled) if (b != null && b.enabled) b.enabled = false;
+
+        if (kb.f1Key.wasPressedThisFrame) showHelp = !showHelp;
+
+        // Look: hold right mouse button.
+        if (mouse.rightButton.isPressed)
+        {
+            Vector2 d = mouse.delta.ReadValue();
+            yaw += d.x * LookSensitivity;
+            pitch = Mathf.Clamp(pitch - d.y * LookSensitivity, -85f, 85f);
+            transform.rotation = Quaternion.Euler(pitch, yaw, 0);
+        }
+
+        // Move: keys by physical position (WASD on QWERTY = ZQSD on AZERTY), stays at the same height.
+        Vector3 input = Vector3.zero;
+        if (kb.wKey.isPressed || kb.upArrowKey.isPressed) input.z += 1;
+        if (kb.sKey.isPressed || kb.downArrowKey.isPressed) input.z -= 1;
+        if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) input.x += 1;
+        if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) input.x -= 1;
+        if (input != Vector3.zero)
+        {
+            float speed = kb.leftShiftKey.isPressed ? RunSpeed : WalkSpeed;
+            Vector3 move = Quaternion.Euler(0, yaw, 0) * input.normalized;
+            transform.position += move * speed * Time.deltaTime;
+        }
+
+        if (mouse.leftButton.wasPressedThisFrame) Click(mouse.position.ReadValue());
+    }
+
+    // Left click: find the poke button nearest to the cursor ray and fire it like a VR poke.
+    private void Click(Vector2 screenPos)
+    {
+        Ray ray = cam.ScreenPointToRay(screenPos);
+        float maxDist = Physics.Raycast(ray, out RaycastHit hit, 100f) ? hit.distance + 0.5f : 100f;
+
+        Component best = null;
+        float bestScore = float.MaxValue;
+
+        // Poke buttons from the Meta Interaction SDK (what a finger poke triggers).
+        foreach (var w in FindObjectsByType<InteractableUnityEventWrapper>(FindObjectsSortMode.None))
+        {
+            if (w.GetComponentInParent<PokeInteractable>() == null && w.GetComponentInChildren<PokeInteractable>() == null) continue;
+            Score(w, ray, maxDist, ref best, ref bestScore);
+        }
+        // CasinoButtons without a wrapper.
+        foreach (var b in FindObjectsByType<CasinoButton>(FindObjectsSortMode.None))
+        {
+            if (b.GetComponentInParent<InteractableUnityEventWrapper>() != null || b.GetComponentInChildren<InteractableUnityEventWrapper>() != null) continue;
+            Score(b, ray, maxDist, ref best, ref bestScore);
+        }
+
+        if (best is InteractableUnityEventWrapper wrapper)
+        {
+            wrapper.WhenSelect.Invoke();
+            wrapper.WhenUnselect.Invoke();
+            Report("Pressed " + wrapper.name);
+        }
+        else if (best is CasinoButton button)
+        {
+            button.Press();
+            Report("Pressed " + button.name);
+        }
+        else
+        {
+            Report("No button under the cursor");
+        }
+    }
+
+    private static void Score(Component c, Ray ray, float maxDist, ref Component best, ref float bestScore)
+    {
+        Vector3 p = c.transform.position;
+        float along = Vector3.Dot(p - ray.origin, ray.direction);
+        if (along < 0 || along > maxDist) return;
+        float off = Vector3.Cross(ray.direction, p - ray.origin).magnitude;
+        if (off > ClickRadius) return;
+        float score = off + along * 0.01f;   // prefer closest to the ray, then nearest
+        if (score < bestScore) { bestScore = score; best = c; }
+    }
+
+    private void Report(string msg)
+    {
+        lastAction = msg;
+        lastActionTime = Time.time;
+        Debug.Log("[DesktopTest] " + msg);
+    }
+
+    private void OnGUI()
+    {
+        if (showHelp)
+        {
+            GUI.Box(new Rect(10, 10, 330, 92), GUIContent.none);
+            GUI.Label(new Rect(18, 14, 320, 90),
+                "DESKTOP TEST MODE (no headset)\n" +
+                "WASD / ZQSD: move   Shift: faster\n" +
+                "Hold right mouse: look around\n" +
+                "Left click a button: press it   F1: hide");
+        }
+        if (Time.time - lastActionTime < 2f)
+            GUI.Label(new Rect(10, Screen.height - 30, 400, 24), lastAction);
+    }
+}
+#endif

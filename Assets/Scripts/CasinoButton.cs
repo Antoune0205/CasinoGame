@@ -25,6 +25,7 @@ public class CasinoButton : MonoBehaviour
 
     private float lastPressTime = -10f;
 
+    [ContextMenu("Press")]
     public void Press()
     {
         if (Time.time - lastPressTime < cooldown) return;

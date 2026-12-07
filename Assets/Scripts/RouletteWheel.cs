@@ -21,6 +21,7 @@ public class RouletteWheel : MonoBehaviour
 
     private bool spinning;
 
+    [ContextMenu("Spin")]
     public void Spin()
     {
         if (!spinning && wheel != null && ballPivot != null) StartCoroutine(SpinRoutine());

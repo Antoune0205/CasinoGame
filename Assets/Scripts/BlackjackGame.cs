@@ -21,6 +21,7 @@ public class BlackjackGame : MonoBehaviour
 
     private void Start() { Show(false); }
 
+    [ContextMenu("Deal")]
     public void Deal()
     {
         if (inRound) return;
@@ -34,6 +35,7 @@ public class BlackjackGame : MonoBehaviour
         Show(false);
     }
 
+    [ContextMenu("Hit")]
     public void Hit()
     {
         if (!inRound) return;
@@ -44,6 +46,7 @@ public class BlackjackGame : MonoBehaviour
         else Show(false);
     }
 
+    [ContextMenu("Stand")]
     public void Stand()
     {
         if (!inRound) return;
