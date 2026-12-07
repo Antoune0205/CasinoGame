@@ -134,8 +134,11 @@ public static class CasinoGames
 
     internal static TextMeshPro MakeText(Transform parent, string name, string text, Vector3 pos, Quaternion rot, float size, Color color, Vector2 rect)
     {
-        var go = new GameObject(name);
-        go.transform.SetParent(parent, true);
+        // Created with a RectTransform from the start: adding TextMeshPro to a plain Transform converts it,
+        // and on some machines (Linux) that conversion lost the x/y position -> text in the wrong place.
+        var go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        go.transform.SetPositionAndRotation(pos, rot);
         var tmp = go.AddComponent<TextMeshPro>();
         tmp.text = text;
         tmp.fontSize = size;
@@ -143,8 +146,7 @@ public static class CasinoGames
         tmp.fontStyle = FontStyles.Bold;
         tmp.color = color;
         tmp.rectTransform.sizeDelta = rect;
-        go.transform.position = pos;
-        go.transform.rotation = rot;
+        go.transform.SetPositionAndRotation(pos, rot);
         return tmp;
     }
 
