@@ -28,6 +28,7 @@ public class DesktopTestController : MonoBehaviour
     private string lastAction = "";
     private float lastActionTime = -10f;
     private readonly List<Behaviour> disabled = new List<Behaviour>();
+    private bool seated;   // sitting at a game table (CasinoPlayer.Sit): no walking
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Init()
@@ -45,10 +46,27 @@ public class DesktopTestController : MonoBehaviour
         cam.depth = 100;
         gameObject.AddComponent<AudioListener>();
         SceneManager.sceneLoaded += OnSceneLoaded;
+        CasinoPlayer.Moved += OnPlayerMoved;
         TakeOverScene();
     }
 
-    private void OnDestroy() { SceneManager.sceneLoaded -= OnSceneLoaded; }
+    private void OnDestroy()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        CasinoPlayer.Moved -= OnPlayerMoved;
+    }
+
+    // Sit down (pose = eyes, wider view, no walking) or stand up (pose = feet).
+    private void OnPlayerMoved(Transform pose, bool sit)
+    {
+        seated = sit;
+        cam.fieldOfView = sit ? 72f : 60f;
+        transform.position = sit ? pose.position : pose.position + Vector3.up * 1.6f;
+        Vector3 e = pose.eulerAngles;
+        yaw = e.y;
+        pitch = sit ? (e.x > 180f ? e.x - 360f : e.x) : 10f;
+        transform.rotation = Quaternion.Euler(pitch, yaw, 0);
+    }
 
     private void OnSceneLoaded(Scene s, LoadSceneMode m) { if (m == LoadSceneMode.Single) TakeOverScene(); }
 
@@ -71,6 +89,8 @@ public class DesktopTestController : MonoBehaviour
             disabled.Add(l);
         }
 
+        seated = false;
+        cam.fieldOfView = 60f;
         Vector3 pos = start != null ? start.transform.position : new Vector3(0, 1.7f, 0);
         if (pos.y < 0.5f) pos.y += 1.6f;   // VR rig without a headset often sits at floor level
         transform.position = pos;
@@ -105,7 +125,7 @@ public class DesktopTestController : MonoBehaviour
         if (kb.sKey.isPressed || kb.downArrowKey.isPressed) input.z -= 1;
         if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) input.x += 1;
         if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) input.x -= 1;
-        if (input != Vector3.zero)
+        if (input != Vector3.zero && !seated)
         {
             float speed = kb.leftShiftKey.isPressed ? RunSpeed : WalkSpeed;
             Vector3 move = Quaternion.Euler(0, yaw, 0) * input.normalized;
@@ -148,10 +168,24 @@ public class DesktopTestController : MonoBehaviour
             button.Press();
             Report("Pressed " + button.name);
         }
-        else
+        else if (!ClickGame(ray, maxDist))
         {
             Report("No button under the cursor");
         }
+    }
+
+    // Click on a game table (not on one of its buttons): open its tutorial.
+    private bool ClickGame(Ray ray, float maxDist)
+    {
+        foreach (var bj in FindObjectsByType<BlackjackGame>(FindObjectsSortMode.None))
+        {
+            if (!bj.IsAimedBy(ray, maxDist)) continue;
+            if (bj.InRound) { Report("Blackjack: finish the current hand first"); return true; }
+            bj.OpenTutorial();
+            Report("Opened the Blackjack tutorial");
+            return true;
+        }
+        return false;
     }
 
     private static void Score(Component c, Ray ray, float maxDist, ref Component best, ref float bestScore)
@@ -179,7 +213,7 @@ public class DesktopTestController : MonoBehaviour
             GUI.Box(new Rect(10, 10, 330, 92), GUIContent.none);
             GUI.Label(new Rect(18, 14, 320, 90),
                 "DESKTOP TEST MODE (no headset)\n" +
-                "WASD / ZQSD: move   Shift: faster\n" +
+                (seated ? "Seated: you can only look around\n" : "WASD / ZQSD: move   Shift: faster\n") +
                 "Hold right mouse: look around\n" +
                 "Left click a button: press it   F1: hide");
         }
