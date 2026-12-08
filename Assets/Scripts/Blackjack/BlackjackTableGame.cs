@@ -136,6 +136,23 @@ public class BlackjackTableGame : MonoBehaviour
         if (InTutorial && waiting && CurrentStep.waitFor == ev) NextStep();
     }
 
+    // SKIP: stops the tutorial where it is. A hand already dealt is played normally (with random cards from now on).
+    private void SkipTutorial()
+    {
+        stepIndex = -1;
+        waiting = false;
+        tutorialDone = true;
+        forced.Clear();
+        if (phase == Phase.PlayerTurn) message = "Tutorial skipped. Finish this hand: HIT or STAND.";
+        else if (phase == Phase.Picking) message = "Tutorial skipped. Add chips, then OK.";
+        else
+        {
+            phase = Phase.Betting;
+            message = bet > 0 ? "Tutorial skipped. Bet " + bet + ". Press DEAL to play." : "Tutorial skipped. Press BET to choose your chips.";
+        }
+        RefreshUI();
+    }
+
     // ================================================================ cycle de vie
 
     private void Start()
@@ -199,6 +216,7 @@ public class BlackjackTableGame : MonoBehaviour
     {
         if (slotAction == null || i >= slotAction.Length || string.IsNullOrEmpty(slotAction[i])) return;
         string a = slotAction[i];
+        if (a == "SKIP") { if (InTutorial && !waiting) SkipTutorial(); return; }
         if (InTutorial && (waiting || a != CurrentStep.action)) return;   // seul le bouton encadre repond
         Do(a);
         if (InTutorial && !waiting && a == CurrentStep.action)
@@ -693,7 +711,7 @@ public class BlackjackTableGame : MonoBehaviour
     private List<string> VisibleActions()
     {
         var list = new List<string>();
-        if (InTutorial) { if (!waiting) list.Add(CurrentStep.action); return list; }
+        if (InTutorial) { if (!waiting) { list.Add(CurrentStep.action); list.Add("SKIP"); } return list; }
         int c = CasinoBank.Credits;
         switch (phase)
         {
@@ -740,7 +758,8 @@ public class BlackjackTableGame : MonoBehaviour
             if (CurrentStep.highlight == "cards") { foreach (var c in playerCards) targets.Add(c.GetComponent<Renderer>()); }
             for (int i = 0; i < n; i++)
                 if (slotAction[i] == CurrentStep.action && CurrentStep.action != "NEXT") targets.AddRange(slots[i].GetComponentsInChildren<Renderer>());
-            if (targets.Count == 0) for (int i = 0; i < n; i++) targets.AddRange(slots[i].GetComponentsInChildren<Renderer>());   // NEXT
+            if (targets.Count == 0)   // NEXT: frame the NEXT button (not SKIP)
+                for (int i = 0; i < n; i++) if (slotAction[i] == "NEXT") targets.AddRange(slots[i].GetComponentsInChildren<Renderer>());
             frameOn = ShowFrame(targets);
         }
         frame.gameObject.SetActive(frameOn);
@@ -754,7 +773,7 @@ public class BlackjackTableGame : MonoBehaviour
         if (InTutorial)
         {
             text = "<color=#FFD54A><size=70%>TUTORIAL  " + (stepIndex + 1) + " / " + steps.Count + "</size></color>\n" + CurrentStep.text;
-            if (!waiting) text += "\n<size=70%><color=#FFD54A>>> Press the highlighted button</color></size>";
+            if (!waiting) text += "\n<size=70%><color=#FFD54A>>> Press the highlighted button</color>   (SKIP to skip the tutorial)</size>";
             if (playerCards.Count > 0) text += "\n<size=70%>YOU " + PlayerText() + "     DEALER " + DealerText() + "</size>";
         }
         else if (phase == Phase.Idle)

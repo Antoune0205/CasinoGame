@@ -65,6 +65,16 @@ public static class CasinoBank
         return true;
     }
 
+    // Games with physical chips (roulette): takes exactly these chips (counts per chip type), no change given.
+    public static bool TakeChips(int[] counts)
+    {
+        if (counts == null || counts.Length != chips.Length) return false;
+        for (int i = 0; i < chips.Length; i++) if (counts[i] < 0 || counts[i] > chips[i]) return false;
+        for (int i = 0; i < chips.Length; i++) chips[i] -= counts[i];
+        Changed?.Invoke();
+        return true;
+    }
+
     // Games: winnings paid in chips (largest first).
     public static void Win(int amount)
     {

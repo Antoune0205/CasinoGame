@@ -34,7 +34,9 @@ public class DesktopTestController : MonoBehaviour
     private readonly List<Behaviour> disabled = new List<Behaviour>();
     private int skipLook;
     private bool seated;   // sitting at a game table (CasinoPlayer.Sit): no walking
-    private Rigidbody held;           // object being grabbed (left mouse held down)
+    // Object being grabbed (left mouse held down). Public so games can tell it is in the player's hand (roulette chips).
+    public static Rigidbody Held { get; private set; }
+    private Rigidbody held { get => Held; set => Held = value; }
     private Vector3 lastHeldPos;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -216,17 +218,38 @@ public class DesktopTestController : MonoBehaviour
         return true;
     }
 
-    // Held object floats in front of the camera; with E it goes to the mouth and tilts (the bar drinks it).
+    // Held object floats in front of the camera, or just above the surface under the crosshair/cursor (to put a chip
+    // on a roulette box, a glass on the counter...); with E it goes to the mouth and tilts (the bar drinks it).
     private void Carry(bool drinking)
     {
         Vector3 flatForward = Quaternion.Euler(0, yaw, 0) * Vector3.forward;
         Vector3 target = drinking
             ? transform.position + flatForward * 0.12f - Vector3.up * 0.1f
             : transform.position + transform.forward * 0.5f - Vector3.up * 0.1f;
+        if (!drinking && SurfaceUnderAim(out Vector3 surface)) target = surface + Vector3.up * 0.03f;
         Quaternion rot = Quaternion.Euler(drinking ? -65f : 0f, yaw, 0f);
         lastHeldPos = held.position;
         held.MovePosition(Vector3.Lerp(held.position, target, Time.deltaTime * (drinking ? 4f : 12f)));
         held.MoveRotation(Quaternion.Slerp(held.rotation, rot, Time.deltaTime * (drinking ? 3f : 10f)));
+    }
+
+    // First solid surface under the crosshair (mouse captured) or the cursor, within reach, ignoring the held object.
+    private bool SurfaceUnderAim(out Vector3 point)
+    {
+        point = default;
+        var mouse = Mouse.current;
+        Vector2 aim = Cursor.lockState == CursorLockMode.Locked || mouse == null
+            ? new Vector2(Screen.width / 2f, Screen.height / 2f) : mouse.position.ReadValue();
+        var hits = Physics.RaycastAll(cam.ScreenPointToRay(aim), GrabReach, ~0, QueryTriggerInteraction.Ignore);
+        System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+        foreach (var h in hits)
+        {
+            if (h.rigidbody != null && h.rigidbody == held) continue;
+            if (h.collider.transform.IsChildOf(held.transform)) continue;
+            point = h.point;
+            return true;
+        }
+        return false;
     }
 
     // Release: the object falls (and keeps a bit of the throw speed).

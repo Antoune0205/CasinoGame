@@ -71,7 +71,7 @@ public static class CasinoRouletteScene
         }
 
         HideOldTable(zone.transform);
-        MoveGrabbableChips(zone.transform, root, H);
+        CasinoRouletteChips.DeleteDecorativeChips();   // the player's real chips are now on the table (RouletteTableGame)
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
@@ -93,19 +93,6 @@ public static class CasinoRouletteScene
         var old = zone.GetComponent<RouletteWheel>();
         if (old != null) { Undo.RecordObject(old, "Disable"); old.enabled = false; }
         Debug.Log("[Casino] Desactives : " + string.Join(", ", hide.Select(g => g.name)));
-    }
-
-    // les jetons attrapables de l'ancienne table vont au bout de la nouvelle, a droite du joueur
-    private static void MoveGrabbableChips(Transform zone, Transform root, float H)
-    {
-        int i = 0;
-        foreach (Transform c in zone)
-        {
-            if (!c.name.StartsWith("Jeton_Roulette")) continue;
-            Undo.RecordObject(c, "Move");
-            c.position = root.TransformPoint(new Vector3(1.04f + (i % 2) * 0.07f, H + 0.02f, -0.22f - (i / 2) * 0.07f));
-            i++;
-        }
     }
 
     // ================================================================ construction (a l'origine, joueur cote -Z)
@@ -297,9 +284,10 @@ public static class CasinoRouletteScene
         game.turret = turret;
         game.layout = layout;
         game.dolly = dolly;
-        game.playerChips = B.Marker(g, "Jetons_Joueur", new Vector3(0.86f, H + 0.001f, -0.3f), Quaternion.identity);
+        game.playerChips = B.Marker(g, "Jetons_Joueur", new Vector3(SeatX, H + 0.001f, -HalfZ + 0.12f), Quaternion.identity);
         game.chipTray = B.Marker(g, "Jetons_Croupier", new Vector3(0.3f, H + 0.026f, 0.405f), Quaternion.identity);
         game.chipMaterials = chipMats;
+        CasinoRouletteChips.AssignChipAssets(game);
         Vector3 look = new Vector3(0f, H, 0.1f);
         game.seatEyes = B.Marker(g, "Yeux_Assis", eyes, Quaternion.LookRotation(look - eyes));
         game.standSpot = B.Marker(g, "Debout_Devant_Table", new Vector3(SeatX, 0f, -HalfZ - 0.7f), Quaternion.identity);
