@@ -1,16 +1,16 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Carte a jouer 3D (52 cartes) taillee dans l'atlas du pack ithappy (Textures/Cards.png).
-// La carte est a plat : face visible vers +Y local, haut de la carte vers +Z local.
-// id 0..51 : rang = id % 13 (0 = As, 1 = 2 ... 9 = 10, 10 = J, 11 = Q, 12 = K), couleur = id / 13 (pique, coeur, trefle, carreau).
+// 3D playing card (52 cards) cut from the atlas of the ithappy pack (Textures/Cards.png).
+// The card lies flat: face up towards local +Y, top of the card towards local +Z.
+// id 0..51: rank = id % 13 (0 = Ace, 1 = 2 ... 9 = 10, 10 = J, 11 = Q, 12 = K), suit = id / 13 (spades, hearts, clubs, diamonds).
 public class PlayingCard : MonoBehaviour
 {
-    public const float Width = 0.063f;    // taille reelle d'une carte (m)
+    public const float Width = 0.063f;    // real size of a card (m)
     public const float Height = 0.088f;
-    private const float Half = 0.00025f;  // demi-epaisseur
+    private const float Half = 0.00025f;  // half thickness
 
-    // Grille de l'atlas (mesuree sur les UV des cartes du pack) : 9 colonnes x 6 lignes.
+    // Atlas grid (measured on the UVs of the pack's cards): 9 columns x 6 rows.
     private const float CellU = 0.1111f, U0 = 0.0001f;
     private const float CellV = 0.15873f, V0 = 0.0239f;
 
@@ -19,12 +19,12 @@ public class PlayingCard : MonoBehaviour
     public int Id { get; private set; }
     public int Rank => Id % 13;
 
-    // Points au blackjack (As = 11, ajuste a 1 par le calcul du total).
+    // Blackjack points (Ace = 11, lowered to 1 by the total calculation).
     public int Points => Rank == 0 ? 11 : Mathf.Min(Rank + 1, 10);
 
     public static PlayingCard Create(int id, Material atlas, Transform parent)
     {
-        var go = new GameObject("Carte_" + Name(id));
+        var go = new GameObject("Card_" + Name(id));
         go.transform.SetParent(parent, false);
         go.AddComponent<MeshFilter>().sharedMesh = GetMesh(id);
         var r = go.AddComponent<MeshRenderer>();
@@ -38,28 +38,28 @@ public class PlayingCard : MonoBehaviour
     public static string Name(int id)
     {
         string[] ranks = { "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K" };
-        string[] suits = { "Pique", "Coeur", "Trefle", "Carreau" };
+        string[] suits = { "Spade", "Heart", "Club", "Diamond" };
         return ranks[id % 13] + "_" + suits[id / 13];
     }
 
     // ------------------------------------------------------------ atlas
 
-    // Cellule de l'atlas (colonne, ligne depuis le haut de l'image).
+    // Atlas cell (column, row from the top of the image).
     private static Rect Cell(int col, int rowFromTop)
     {
         int k = 5 - rowFromTop;
         return new Rect(U0 + col * CellU, V0 + k * CellV, CellU, CellV);
     }
 
-    // Les 2 de coeur, trefle et carreau n'existent qu'en demi-carte dans l'atlas :
-    // une carte "2" est symetrique, on la reconstruit avec la meme moitie tournee de 180 degres.
+    // The 2 of hearts, clubs and diamonds only exist as half-cards in the atlas:
+    // a "2" card is symmetric, so it is rebuilt with the same half turned by 180 degrees.
     private enum HalfMode { Full, TopHalf, BottomHalf }
 
     private static void Face(int id, out Rect cell, out HalfMode mode)
     {
         int rank = id % 13, suit = id / 13;
         mode = HalfMode.Full;
-        if (rank >= 2 && rank <= 9) { cell = Cell(rank - 1, suit); return; }           // 3..10 : une ligne par couleur
+        if (rank >= 2 && rank <= 9) { cell = Cell(rank - 1, suit); return; }           // 3..10: one row per suit
         if (rank == 1)                                                                    // 2
         {
             bool spadeOrHeart = suit == 0 || suit == 1;
@@ -68,7 +68,7 @@ public class PlayingCard : MonoBehaviour
             return;
         }
         int col = rank == 0 ? 3 : rank - 10;                                              // J Q K A
-        if (suit == 2 || suit == 3) col += 5;                                             // trefle / carreau a droite du joker
+        if (suit == 2 || suit == 3) col += 5;                                             // clubs / diamonds right of the joker
         cell = Cell(col, (suit == 0 || suit == 2) ? 4 : 5);
     }
 
@@ -81,7 +81,7 @@ public class PlayingCard : MonoBehaviour
         var v = new List<Vector3>(); var n = new List<Vector3>(); var uv = new List<Vector2>(); var tri = new List<int>();
         float w = Width / 2f, h = Height / 2f;
 
-        // Face : deux moities (haut / bas) pour pouvoir reconstruire les 2.
+        // Face: two halves (top / bottom) so the 2s can be rebuilt.
         Rect topUv = new Rect(face.x, face.y + face.height / 2f, face.width, face.height / 2f);
         Rect botUv = new Rect(face.x, face.y, face.width, face.height / 2f);
         Rect topSrc = topUv, botSrc = botUv; bool topRot = false, botRot = false;
@@ -90,21 +90,21 @@ public class PlayingCard : MonoBehaviour
         QuadUp(v, n, uv, tri, -w, w, 0f, h, Half, topSrc, topRot);
         QuadUp(v, n, uv, tri, -w, w, -h, 0f, Half, botSrc, botRot);
 
-        // Dos (vu par-dessous).
+        // Back (seen from below).
         int b = v.Count;
         v.Add(new Vector3(-w, -Half, -h)); v.Add(new Vector3(-w, -Half, h)); v.Add(new Vector3(w, -Half, h)); v.Add(new Vector3(w, -Half, -h));
         for (int i = 0; i < 4; i++) n.Add(Vector3.down);
         uv.Add(new Vector2(back.xMax, back.yMin)); uv.Add(new Vector2(back.xMax, back.yMax)); uv.Add(new Vector2(back.xMin, back.yMax)); uv.Add(new Vector2(back.xMin, back.yMin));
         tri.AddRange(new[] { b, b + 2, b + 1, b, b + 3, b + 2 });
 
-        m = new Mesh { name = "Carte_" + Name(id) };
+        m = new Mesh { name = "Card_" + Name(id) };
         m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, uv); m.SetTriangles(tri, 0);
         m.RecalculateBounds();
         Meshes[id] = m;
         return m;
     }
 
-    // Quad horizontal vu du dessus ; rot180 = l'image de la moitie est tournee d'un demi-tour.
+    // Horizontal quad seen from above; rot180 = the half image is turned by half a turn.
     private static void QuadUp(List<Vector3> v, List<Vector3> n, List<Vector2> uv, List<int> tri,
                                float x0, float x1, float z0, float z1, float y, Rect r, bool rot180)
     {

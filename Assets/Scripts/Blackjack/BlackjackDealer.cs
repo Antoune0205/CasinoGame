@@ -1,14 +1,14 @@
 using System.Collections;
 using UnityEngine;
 
-// Pilote les mains et le regard du croupier par IK (personnage humanoide + Animator avec "IK Pass").
-// Les mains suivent des cibles animees par code ; elles restent dans l'allonge des bras.
+// Drives the dealer's hands and gaze with IK (humanoid character + Animator with "IK Pass").
+// The hands follow targets animated by code; they stay within arm's reach.
 [RequireComponent(typeof(Animator))]
 public class BlackjackDealer : MonoBehaviour
 {
-    [Tooltip("Ou les mains se reposent sur la table entre deux gestes.")]
+    [Tooltip("Where the hands rest on the table between two gestures.")]
     public Transform rightRest, leftRest;
-    [Tooltip("Ou le croupier regarde quand il attend (rempli automatiquement avec la camera du joueur).")]
+    [Tooltip("Where the dealer looks while waiting (filled in automatically with the player's camera).")]
     public Transform idleLookTarget;
 
     [Range(0f, 1f)] public float handRotationWeight = 0.6f;
@@ -43,7 +43,7 @@ public class BlackjackDealer : MonoBehaviour
         return Vector3.Distance(ta.position, tb.position) + Vector3.Distance(tb.position, tc.position);
     }
 
-    // Point le plus proche de "p" que la main peut atteindre sans tendre completement le bras.
+    // Closest point to "p" that the hand can reach without fully stretching the arm.
     public Vector3 Reachable(Vector3 p, bool right)
     {
         Transform s = right ? shoulderR : shoulderL;
@@ -51,7 +51,7 @@ public class BlackjackDealer : MonoBehaviour
         float max = (right ? reachR : reachL) * 0.9f;
         Vector3 d = p - s.position;
         if (d.magnitude <= max) return p;
-        // on garde la hauteur voulue et on recule horizontalement jusqu'a etre a portee
+        // keep the wanted height and move back horizontally until it is within reach
         float dy = p.y - s.position.y;
         float horiz = Mathf.Sqrt(Mathf.Max(0.01f, max * max - dy * dy));
         Vector3 flat = new Vector3(d.x, 0f, d.z).normalized * horiz;
@@ -64,10 +64,10 @@ public class BlackjackDealer : MonoBehaviour
     public void SetRight(Vector3 p) { rightPos = p; }
     public void SetLeft(Vector3 p) { leftPos = p; }
 
-    // Regarder un point precis (null = revenir au joueur).
+    // Look at a given point (null = back to the player).
     public void LookAt(Vector3? p) { hasFocus = p.HasValue; if (p.HasValue) lookFocus = p.Value; }
 
-    // Deplace une main vers une cible (courbe douce, petit arc vers le haut).
+    // Moves a hand towards a target (smooth curve, small upward arc).
     public IEnumerator MoveHand(bool right, Vector3 target, float duration, float arc = 0.04f)
     {
         if (right) RightBusy = true; else LeftBusy = true;
@@ -104,7 +104,7 @@ public class BlackjackDealer : MonoBehaviour
 
     private void OnAnimatorIK(int layer)
     {
-        // main a plat, doigts vers l'avant du croupier (orientation "T-pose" humanoide tournee de -90 degres)
+        // flat hand, fingers towards the dealer's front (humanoid "T-pose" orientation turned by -90 degrees)
         Quaternion palmDown = transform.rotation * Quaternion.Euler(0f, -90f, 0f) * Quaternion.Euler(0f, 0f, -15f);
         Quaternion palmDownL = transform.rotation * Quaternion.Euler(0f, 90f, 0f) * Quaternion.Euler(0f, 0f, 15f);
 

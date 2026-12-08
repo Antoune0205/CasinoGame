@@ -1,7 +1,7 @@
 using UnityEngine;
 
-// Ampoules "chenillard" des enseignes de Las Vegas : une ampoule sur "pattern" est eteinte
-// et le motif avance de "speed" pas par seconde. Twinkle : allumage aleatoire (scintillement).
+// "Chaser" bulbs of the Las Vegas signs: one bulb in every "pattern" is off
+// and the pattern moves forward by "speed" steps per second. Twinkle: random switching on (sparkle).
 public class NeonChaser : MonoBehaviour
 {
     public Renderer[] bulbs;

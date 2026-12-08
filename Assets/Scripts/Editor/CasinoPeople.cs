@@ -5,8 +5,8 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using D = CasinoDecor;
 
-// Menu "Casino/10" : personnages animes (plus de bras en croix), caisse rangee,
-// vestiaire dans le hall, et quelques PNJ (clients, joueurs, vigile, promeneurs).
+// Menu "Casino/10": animated characters (no more T-pose arms), tidied cashier desk,
+// cloakroom in the hall, and a few NPCs (customers, players, guard, walkers).
 public static class CasinoPeople
 {
     private const string P = "Assets/ithappy/Casino_Free/Prefabs/";
@@ -14,7 +14,7 @@ public static class CasinoPeople
 
     private static AnimationClip idle, look, walk, computer, secIdle, secCall, sitTalk;
 
-    [MenuItem("Casino/10 - Animer les personnages, vestiaire et PNJ", false, 10)]
+    [MenuItem("Casino/10 - Animate the characters, cloakroom and NPCs", false, 10)]
     public static void Run()
     {
         idle = Clip("Animation_Controllers/Idle.anim");
@@ -25,33 +25,33 @@ public static class CasinoPeople
         secCall = Clip("Adult/Adult_Security_Call.anim");
         sitTalk = Clip("Adult/Adult_Female_Sit_01_Talk.anim");
 
-        // 1. barman (animations du bar)
-        BarInteractifSetup.UpdateBarmanAnimations();
+        // 1. barman (bar animations)
+        BarInteractiveSetup.UpdateBarmanAnimations();
 
-        // 2. personnages deja presents
+        // 2. characters already present
         Animate(GameObject.Find("31_Cashier"), computer);
         Animate(GameObject.Find("77_Security"), secIdle, secCall);
-        Animate(GameObject.Find("Hotesse_Accueil"), idle, look);
+        Animate(GameObject.Find("Reception_Hostess"), idle, look);
         Animate(GameObject.Find("209"), look, idle);
 
-        // 3. caisse
+        // 3. cashier
         ArrangeCashDesk();
 
-        // 4. vestiaire
-        if (GameObject.Find("Vestiaire") == null) BuildCloakroom();
+        // 4. cloakroom
+        if (GameObject.Find("Cloakroom") == null) BuildCloakroom();
 
-        // 5. PNJ
-        if (GameObject.Find("Casino_PNJ") == null) SpawnNpcs();
+        // 5. NPCs
+        if (GameObject.Find("Casino_NPC") == null) SpawnNpcs();
 
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
-        Debug.Log("[Casino] Personnages animes, caisse rangee, vestiaire et PNJ ajoutes. Fais Ctrl+S.");
+        Debug.Log("[Casino] Characters animated, cashier tidied, cloakroom and NPCs added. Press Ctrl+S.");
     }
 
     // ------------------------------------------------------------------ animation
     private static AnimationClip Clip(string rel)
     {
         var c = AssetDatabase.LoadAssetAtPath<AnimationClip>(A + rel);
-        if (c == null) Debug.LogWarning("[Casino] Animation introuvable : " + rel);
+        if (c == null) Debug.LogWarning("[Casino] Animation not found: " + rel);
         return c;
     }
 
@@ -75,7 +75,7 @@ public static class CasinoPeople
         return go;
     }
 
-    // ------------------------------------------------------------------ caisse
+    // ------------------------------------------------------------------ cashier
     private static void ArrangeCashDesk()
     {
         var desk = GameObject.Find("Desk");
@@ -84,7 +84,7 @@ public static class CasinoPeople
         float top = b.max.y;
         Vector3 c = new Vector3(b.center.x, 0f, b.center.z);
 
-        // cote clients = vers le centre de la salle
+        // customers' side = towards the center of the room
         Vector3 toCenter = -c;
         Vector3 axis = Mathf.Abs(toCenter.x) > Mathf.Abs(toCenter.z)
             ? new Vector3(Mathf.Sign(toCenter.x), 0f, 0f)
@@ -98,24 +98,24 @@ public static class CasinoPeople
         var cashier = GameObject.Find("31_Cashier");
         if (cashier != null)
         {
-            Undo.RecordObject(cashier.transform, "Caisse");
+            Undo.RecordObject(cashier.transform, "Cashier");
             cashier.transform.position = c - axis * (half + 0.35f);
             cashier.transform.rotation = Quaternion.Euler(0f, facingCustomers, 0f);
         }
         Snap(GameObject.Find("Monitor_02"), c + axis * (half * 0.3f), top, facingStaff);
-        var caisse = GameObject.Find("Caisse");
-        if (caisse != null)
+        var cashierDesk = GameObject.Find("Cashier");
+        if (cashierDesk != null)
         {
-            var cm = caisse.transform.Find("Cash_Machine_01");
+            var cm = cashierDesk.transform.Find("Cash_Machine_01");
             if (cm != null) Snap(cm.gameObject, c + side * (width * 0.55f), top, facingStaff);
         }
-        var parent = caisse != null ? caisse.transform : desk.transform.parent;
-        if (GameObject.Find("Clavier_Caisse") == null)
+        var parent = cashierDesk != null ? cashierDesk.transform : desk.transform.parent;
+        if (GameObject.Find("Cashier_Keypad") == null)
         {
             var kb = D.Place(P + "Assets/Keyboard_01.prefab", parent, c - axis * (half * 0.25f), facingStaff);
-            if (kb != null) { kb.name = "Clavier_Caisse"; Snap(kb, kb.transform.position, top, facingStaff); }
+            if (kb != null) { kb.name = "Cashier_Keypad"; Snap(kb, kb.transform.position, top, facingStaff); }
             var mouse = D.Place(P + "Assets/Mouse_01.prefab", parent, c - axis * (half * 0.25f) - side * 0.3f, facingStaff);
-            if (mouse != null) { mouse.name = "Souris_Caisse"; Snap(mouse, mouse.transform.position, top, facingStaff); }
+            if (mouse != null) { mouse.name = "Cashier_Mouse"; Snap(mouse, mouse.transform.position, top, facingStaff); }
         }
     }
 
@@ -138,29 +138,29 @@ public static class CasinoPeople
         return b;
     }
 
-    // ------------------------------------------------------------------ vestiaire (hall, mur ouest)
+    // ------------------------------------------------------------------ cloakroom (hall, west wall)
     private static void BuildCloakroom()
     {
-        var hall = GameObject.Find("Hall_Entree");
+        var hall = GameObject.Find("Entrance_Hall");
         Transform parent = hall != null ? hall.transform : null;
         if (hall != null)
         {
             var couch = hall.transform.Find("Couch_05");
             if (couch != null) Undo.DestroyObjectImmediate(couch.gameObject);
         }
-        var v = new GameObject("Vestiaire");
-        Undo.RegisterCreatedObjectUndo(v, "Vestiaire");
+        var v = new GameObject("Cloakroom");
+        Undo.RegisterCreatedObjectUndo(v, "Cloakroom");
         if (parent != null) v.transform.SetParent(parent, false);
         Transform t = v.transform;
 
-        var wood = D.Mat("Bois_Fonce", new Color(0.22f, 0.11f, 0.05f), 0f, 0.55f);
-        var gold = D.Mat("Or", new Color(0.95f, 0.72f, 0.25f), 1f, 0.8f);
-        var black = D.Mat("Noir_Brillant", new Color(0.03f, 0.03f, 0.03f), 0.2f, 0.85f);
+        var wood = D.Mat("Dark_Wood", new Color(0.22f, 0.11f, 0.05f), 0f, 0.55f);
+        var gold = D.Mat("Gold", new Color(0.95f, 0.72f, 0.25f), 1f, 0.8f);
+        var black = D.Mat("Glossy_Black", new Color(0.03f, 0.03f, 0.03f), 0.2f, 0.85f);
 
-        // comptoir
-        D.Box(t, "Comptoir_Vestiaire", new Vector3(-2.45f, 0.55f, -7.4f), new Vector3(0.6f, 1.1f, 2.0f), wood);
-        D.Box(t, "Dessus_Vestiaire", new Vector3(-2.42f, 1.12f, -7.4f), new Vector3(0.72f, 0.05f, 2.1f), gold);
-        var bell = D.Prim(t, PrimitiveType.Sphere, "Sonnette", new Vector3(-2.35f, 1.17f, -6.7f), new Vector3(0.08f, 0.05f, 0.08f), gold);
+        // counter
+        D.Box(t, "Cloakroom_Counter", new Vector3(-2.45f, 0.55f, -7.4f), new Vector3(0.6f, 1.1f, 2.0f), wood);
+        D.Box(t, "Cloakroom_Top", new Vector3(-2.42f, 1.12f, -7.4f), new Vector3(0.72f, 0.05f, 2.1f), gold);
+        var bell = D.Prim(t, PrimitiveType.Sphere, "Bell", new Vector3(-2.35f, 1.17f, -6.7f), new Vector3(0.08f, 0.05f, 0.08f), gold);
         Object.DestroyImmediate(bell.GetComponent<Collider>());
         for (int i = 0; i < 3; i++)
         {
@@ -168,10 +168,10 @@ public static class CasinoPeople
             ticket.transform.rotation = Quaternion.Euler(0f, Random.Range(-15f, 15f), 0f);
         }
 
-        // portant a manteaux
-        D.Box(t, "Montant_1", new Vector3(-3.15f, 0.95f, -8.35f), new Vector3(0.05f, 1.9f, 0.05f), black, false);
-        D.Box(t, "Montant_2", new Vector3(-3.15f, 0.95f, -6.45f), new Vector3(0.05f, 1.9f, 0.05f), black, false);
-        var rod = D.Prim(t, PrimitiveType.Cylinder, "Barre", new Vector3(-3.15f, 1.88f, -7.4f), new Vector3(0.03f, 0.96f, 0.03f), gold);
+        // coat rack
+        D.Box(t, "Amount_1", new Vector3(-3.15f, 0.95f, -8.35f), new Vector3(0.05f, 1.9f, 0.05f), black, false);
+        D.Box(t, "Amount_2", new Vector3(-3.15f, 0.95f, -6.45f), new Vector3(0.05f, 1.9f, 0.05f), black, false);
+        var rod = D.Prim(t, PrimitiveType.Cylinder, "Bar", new Vector3(-3.15f, 1.88f, -7.4f), new Vector3(0.03f, 0.96f, 0.03f), gold);
         rod.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
         Object.DestroyImmediate(rod.GetComponent<Collider>());
         Color[] coatColors =
@@ -182,50 +182,50 @@ public static class CasinoPeople
         int k = 0;
         for (float z = -8.15f; z <= -6.65f; z += 0.21f, k++)
         {
-            var m = D.Mat("Manteau_" + (k % coatColors.Length), coatColors[k % coatColors.Length], 0f, 0.25f);
-            D.Box(t, "Cintre_" + k, new Vector3(-3.15f, 1.83f, z), new Vector3(0.03f, 0.03f, 0.36f), black, false);
-            var coat = D.Prim(t, PrimitiveType.Capsule, "Manteau_" + k, new Vector3(-3.15f, 1.47f, z), new Vector3(0.13f, 0.36f, 0.4f), m);
+            var m = D.Mat("Coat_" + (k % coatColors.Length), coatColors[k % coatColors.Length], 0f, 0.25f);
+            D.Box(t, "Hanger_" + k, new Vector3(-3.15f, 1.83f, z), new Vector3(0.03f, 0.03f, 0.36f), black, false);
+            var coat = D.Prim(t, PrimitiveType.Capsule, "Coat_" + k, new Vector3(-3.15f, 1.47f, z), new Vector3(0.13f, 0.36f, 0.4f), m);
             coat.transform.rotation = Quaternion.Euler(0f, Random.Range(-12f, 12f), 0f);
             Object.DestroyImmediate(coat.GetComponent<Collider>());
         }
 
-        // etagere a chapeaux
-        D.Box(t, "Etagere_Chapeaux", new Vector3(-3.25f, 2.2f, -7.4f), new Vector3(0.32f, 0.03f, 1.9f), wood, false);
+        // hat shelf
+        D.Box(t, "Shelf_Hats", new Vector3(-3.25f, 2.2f, -7.4f), new Vector3(0.32f, 0.03f, 1.9f), wood, false);
         for (int i = 0; i < 4; i++)
         {
             float z = -8.0f + i * 0.4f;
-            var hm = D.Mat("Chapeau_" + (i % 2), i % 2 == 0 ? new Color(0.06f, 0.06f, 0.06f) : new Color(0.45f, 0.3f, 0.18f), 0f, 0.3f);
-            var brim = D.Prim(t, PrimitiveType.Cylinder, "Bord_Chapeau_" + i, new Vector3(-3.25f, 2.225f, z), new Vector3(0.26f, 0.008f, 0.26f), hm);
-            var crown = D.Prim(t, PrimitiveType.Cylinder, "Chapeau_" + i, new Vector3(-3.25f, 2.29f, z), new Vector3(0.16f, 0.06f, 0.16f), hm);
+            var hm = D.Mat("Hat_" + (i % 2), i % 2 == 0 ? new Color(0.06f, 0.06f, 0.06f) : new Color(0.45f, 0.3f, 0.18f), 0f, 0.3f);
+            var brim = D.Prim(t, PrimitiveType.Cylinder, "Hat_Rim_" + i, new Vector3(-3.25f, 2.225f, z), new Vector3(0.26f, 0.008f, 0.26f), hm);
+            var crown = D.Prim(t, PrimitiveType.Cylinder, "Hat_" + i, new Vector3(-3.25f, 2.29f, z), new Vector3(0.16f, 0.06f, 0.16f), hm);
             Object.DestroyImmediate(brim.GetComponent<Collider>());
             Object.DestroyImmediate(crown.GetComponent<Collider>());
         }
 
-        D.Text(t, "Texte_Vestiaire", "CLOAKROOM", new Vector3(-3.38f, 2.6f, -7.4f), -90f, 3f, new Color(1f, 0.8f, 0.3f));
-        Npc(t, "31_Cashier", "Preposee_Vestiaire", new Vector3(-2.85f, 0f, -7.6f), 90f, idle, look);
+        D.Text(t, "Cloakroom_Text", "CLOAKROOM", new Vector3(-3.38f, 2.6f, -7.4f), -90f, 3f, new Color(1f, 0.8f, 0.3f));
+        Npc(t, "31_Cashier", "Cloakroom_Attendant", new Vector3(-2.85f, 0f, -7.6f), 90f, idle, look);
     }
 
-    // ------------------------------------------------------------------ PNJ
+    // ------------------------------------------------------------------ NPCs
     private static void SpawnNpcs()
     {
-        var root = new GameObject("Casino_PNJ");
-        Undo.RegisterCreatedObjectUndo(root, "PNJ");
+        var root = new GameObject("Casino_NPC");
+        Undo.RegisterCreatedObjectUndo(root, "NPC");
         Transform t = root.transform;
 
-        // salle des machines
-        Npc(t, "209", "Joueur_Machine_1", new Vector3(-2.35f, 0f, -1.1f), -90f, look, idle);
-        Npc(t, "200", "Joueur_Machine_2", new Vector3(-4.85f, 0f, -0.05f), 90f, idle, secCall);
+        // slot machine room
+        Npc(t, "209", "Player_Machine_1", new Vector3(-2.35f, 0f, -1.1f), -90f, look, idle);
+        Npc(t, "200", "Player_Machine_2", new Vector3(-4.85f, 0f, -0.05f), 90f, idle, secCall);
         Npc(t, "209", "Client_Bar", new Vector3(-5.25f, 0f, 1.15f), -90f, idle, look);
         Npc(t, "209", "Discussion_1", new Vector3(4.2f, 0f, 2.3f), 60f, secCall, idle);
         Npc(t, "200", "Discussion_2", new Vector3(4.95f, 0f, 2.7f), -120f, idle, look);
-        var w1 = Npc(t, "200", "Promeneur_Salle", new Vector3(-1.6f, 0f, -3.6f), 0f, look, idle);
+        var w1 = Npc(t, "200", "Room_Walker", new Vector3(-1.6f, 0f, -3.6f), 0f, look, idle);
         if (w1 != null)
             w1.GetComponent<NpcAnimator>().waypoints = new[]
             {
                 new Vector3(-1.6f, 0f, -3.6f), new Vector3(-1.6f, 0f, 3.8f), new Vector3(1.9f, 0f, 3.8f), new Vector3(1.9f, 0f, -3.6f)
             };
 
-        // salle des jeux
+        // games room
         int seated = 0;
         var poker = GameObject.Find("Zone_Poker");
         if (poker != null)
@@ -233,14 +233,14 @@ public static class CasinoPeople
             foreach (Transform chair in poker.transform)
             {
                 if (!chair.name.StartsWith("Chair_06") || seated >= 2) continue;
-                Npc(t, seated == 0 ? "209" : "200", "Joueur_Poker_" + (seated + 1), chair.position, chair.eulerAngles.y, sitTalk);
+                Npc(t, seated == 0 ? "209" : "200", "Poker_Player_" + (seated + 1), chair.position, chair.eulerAngles.y, sitTalk);
                 seated++;
             }
         }
-        Npc(t, "77_Security", "Vigile_VIP", new Vector3(2.3f, 0f, 10.0f), 180f, secIdle, secCall);
-        Npc(t, "200", "Spectateur_Roulette", new Vector3(2.7f, 0f, 7.2f), 15f, look, idle);
-        Npc(t, "209", "Spectateur_Blackjack", new Vector3(-2.9f, 0f, 7.7f), -40f, idle, look);
-        var w2 = Npc(t, "209", "Promeneur_Jeux", new Vector3(0f, 0f, 6.2f), 0f, look, idle);
+        Npc(t, "77_Security", "VIP_Guard", new Vector3(2.3f, 0f, 10.0f), 180f, secIdle, secCall);
+        Npc(t, "200", "Roulette_Spectator", new Vector3(2.7f, 0f, 7.2f), 15f, look, idle);
+        Npc(t, "209", "Blackjack_Spectator", new Vector3(-2.9f, 0f, 7.7f), -40f, idle, look);
+        var w2 = Npc(t, "209", "Games_Walker", new Vector3(0f, 0f, 6.2f), 0f, look, idle);
         if (w2 != null)
             w2.GetComponent<NpcAnimator>().waypoints = new[]
             {

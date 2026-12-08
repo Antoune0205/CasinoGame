@@ -2,18 +2,18 @@ using System.Collections;
 using UnityEngine;
 using TMPro;
 
-// Roulette europeenne : la roue et la bille tournent, ralentissent, puis le resultat s'affiche.
-// Appeler Spin() depuis un bouton poke (InteractableUnityEventWrapper > When Select).
+// European roulette: the wheel and the ball spin, slow down, then the result is shown.
+// Call Spin() from a poke button (InteractableUnityEventWrapper > When Select).
 public class RouletteWheel : MonoBehaviour
 {
-    [SerializeField] private Transform wheel;        // partie qui tourne (cases)
-    [SerializeField] private Transform ballPivot;    // pivot de la bille (meme centre que la roue)
-    [SerializeField] private AudioSource spinAudio;  // bruit de la bille
-    [SerializeField] private AudioSource winAudio;   // carillon a la fin
-    [SerializeField] private TextMeshPro resultText; // panneau d'affichage
+    [SerializeField] private Transform wheel;        // part that spins (pockets)
+    [SerializeField] private Transform ballPivot;    // pivot of the ball (same center as the wheel)
+    [SerializeField] private AudioSource spinAudio;  // sound of the ball
+    [SerializeField] private AudioSource winAudio;   // chime at the end
+    [SerializeField] private TextMeshPro resultText; // display panel
     [SerializeField] private float spinTime = 6f;
 
-    // Ordre reel des numeros sur une roue europeenne
+    // Real order of the numbers on a European wheel
     public static readonly int[] Order = { 0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26 };
     private static readonly int[] Reds = { 1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36 };
 
@@ -44,7 +44,7 @@ public class RouletteWheel : MonoBehaviour
             yield return null;
         }
 
-        // la bille tombe dans la case choisie
+        // the ball falls into the chosen pocket
         float target = wheel.localEulerAngles.y + index * 360f / Order.Length;
         float start = ballPivot.localEulerAngles.y;
         float delta = Mathf.DeltaAngle(start, target);

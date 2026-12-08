@@ -10,34 +10,34 @@ using Oculus.Interaction.Locomotion;
 using Oculus.Interaction.Surfaces;
 
 // Menu "Casino/7" :
-//  - limites de la carte : sol de securite invisible, porte exterieure bloquee,
-//    teleportation limitee aux sols des 3 salles (plus de plan infini) ;
-//  - tous les boutons poke deviennent aussi activables au rayon (viser + gachette).
+//  - map limits: invisible safety floor, outside door blocked,
+//    teleportation limited to the floors of the 3 rooms (no more infinite plane);
+//  - every poke button can also be pressed with the ray (aim + trigger).
 public static class CasinoFix2
 {
-    [MenuItem("Casino/7 - Limites de la carte + boutons au rayon", false, 7)]
+    [MenuItem("Casino/7 - Map limits + ray buttons", false, 7)]
     public static void Apply()
     {
-        if (GameObject.Find("Limites_Carte") != null)
+        if (GameObject.Find("Card_Limits") != null)
         {
-            EditorUtility.DisplayDialog("Casino", "Deja fait (objet 'Limites_Carte' present).", "OK");
+            EditorUtility.DisplayDialog("Casino", "Already done (object 'Card_Limits' present).", "OK");
             return;
         }
-        var root = new GameObject("Limites_Carte");
-        Undo.RegisterCreatedObjectUndo(root, "Limites");
+        var root = new GameObject("Card_Limits");
+        Undo.RegisterCreatedObjectUndo(root, "Limits");
 
-        // 1. sol de securite invisible sous toute la carte
-        var net = new GameObject("Sol_Securite");
+        // 1. invisible safety floor under the whole map
+        var net = new GameObject("Security_Floor");
         net.transform.SetParent(root.transform, false);
         var nc = net.AddComponent<BoxCollider>();
         nc.center = new Vector3(0f, -0.06f, 0f);
         nc.size = new Vector3(300f, 0.1f, 300f);
 
-        // 2. murs invisibles : porte exterieure + enceinte autour du batiment
-        InvisibleWall(root.transform, "Barriere_Porte", new Vector3(0f, 1.5f, -10f), new Vector3(3.2f, 3f, 0.3f));
+        // 2. invisible walls: outside door + fence around the building
+        InvisibleWall(root.transform, "Door_Barrier", new Vector3(0f, 1.5f, -10f), new Vector3(3.2f, 3f, 0.3f));
 
-        // 3. teleportation limitee aux sols
-        string[] floors = { "Plane", "Sol_Salle_Jeux", "Sol_Hall" };
+        // 3. teleportation limited to the floors
+        string[] floors = { "Plane", "Games_Room_Floor", "Hall_Floor" };
         var teleports = Object.FindObjectsByType<TeleportInteractable>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
         var template = teleports.FirstOrDefault();
         int tp = 0;
@@ -47,7 +47,7 @@ public static class CasinoFix2
             {
                 var floor = GameObject.Find(f);
                 var col = floor != null ? floor.GetComponent<Collider>() : null;
-                if (col == null) { Debug.LogWarning("[Casino] Sol sans collider : " + f); continue; }
+                if (col == null) { Debug.LogWarning("[Casino] Floor without a collider: " + f); continue; }
                 var copy = Object.Instantiate(template.gameObject, root.transform);
                 copy.name = "Teleport_" + f;
                 var surf = copy.AddComponent<ColliderSurface>();
@@ -58,12 +58,12 @@ public static class CasinoFix2
             foreach (var t in teleports)
             {
                 Undo.RecordObject(t.gameObject, "Disable");
-                t.gameObject.SetActive(false); // ancien plan infini
+                t.gameObject.SetActive(false); // old infinite plane
             }
         }
-        else Debug.LogWarning("[Casino] Aucune zone de teleportation trouvee.");
+        else Debug.LogWarning("[Casino] No teleport area found.");
 
-        // 4. boutons : ajout du rayon
+        // 4. buttons: adding the ray
         int rays = 0;
         var wrappers = Object.FindObjectsByType<InteractableUnityEventWrapper>(FindObjectsInactive.Include, FindObjectsSortMode.None);
         foreach (var w in wrappers)
@@ -79,8 +79,8 @@ public static class CasinoFix2
             Bounds b = rends[0].bounds;
             foreach (var r in rends) b.Encapsulate(r.bounds);
 
-            var go = new GameObject("Rayon");
-            Undo.RegisterCreatedObjectUndo(go, "Rayon");
+            var go = new GameObject("Ray");
+            Undo.RegisterCreatedObjectUndo(go, "Ray");
             go.transform.SetParent(w.transform, true);
             go.transform.position = b.center;
             go.transform.rotation = Quaternion.identity;
@@ -101,7 +101,7 @@ public static class CasinoFix2
         }
 
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
-        Debug.Log("[Casino] Limites posees, " + tp + " zones de teleportation, " + rays + " boutons utilisables au rayon. Fais Ctrl+S.");
+        Debug.Log("[Casino] Limits placed, " + tp + " teleport areas, " + rays + " buttons usable with the ray. Press Ctrl+S.");
     }
 
     private static void InvisibleWall(Transform parent, string name, Vector3 pos, Vector3 size)

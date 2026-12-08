@@ -1,10 +1,10 @@
 using UnityEngine;
 
-// Voitures qui roulent en boucle sur l'avenue (axe X local) : arrivees au bout, elles repartent de l'autre cote.
+// Cars driving in a loop on the avenue (local X axis): at the end, they start again from the other side.
 public class TrafficLoop : MonoBehaviour
 {
     public Transform[] cars;
-    public float[] speeds;          // m/s, signe = sens de circulation
+    public float[] speeds;          // m/s, sign = direction of traffic
     public float halfLength = 120f;
 
     private void Update()
