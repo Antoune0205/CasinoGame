@@ -281,7 +281,26 @@ public static class CasinoVegas
                   new Vector3(FacadeHalfW - 7.85f, h, -4f - (FacadeZ + 0.3f)), M.stoneDark);
 
         // socle sombre, pilastres dores, corniche
-        D.Box(f, "Socle", new Vector3(0f, 0.25f, FacadeZ - 0.05f), new Vector3(2f * FacadeHalfW, 0.5f, 0.1f), M.black, false);
+        float socleW = FacadeHalfW - 1.62f;   // interrompu devant la porte
+        D.Box(f, "Socle_G", new Vector3(-(FacadeHalfW + 1.62f) / 2f, 0.25f, FacadeZ - 0.05f), new Vector3(socleW, 0.5f, 0.1f), M.black, false);
+        D.Box(f, "Socle_D", new Vector3((FacadeHalfW + 1.62f) / 2f, 0.25f, FacadeZ - 0.05f), new Vector3(socleW, 0.5f, 0.1f), M.black, false);
+
+        // l'allee doree (salle -> hall) et le tapis rouge du hall etaient superposes a la meme hauteur
+        // (ils clignotaient l'un dans l'autre) : l'allee s'arrete maintenant a l'entree du hall.
+        var allee = GameObject.Find("Tapis_Entree");
+        if (allee != null)
+        {
+            Undo.RecordObject(allee.transform, "Tapis");
+            allee.transform.position = new Vector3(0f, 0.005f, 0f);
+            allee.transform.localScale = new Vector3(1.4f, 0.01f, 10f);
+        }
+        var hallCarpet = GameObject.Find("Tapis_Hall");
+        if (hallCarpet != null)
+        {
+            Undo.RecordObject(hallCarpet.transform, "Tapis");
+            hallCarpet.transform.position = new Vector3(0f, 0.007f, -7.55f);   // jusqu'au seuil de la porte
+            hallCarpet.transform.localScale = new Vector3(1.6f, 0.01f, 4.9f);
+        }
         foreach (float x in new[] { -12.75f, -9.5f, -6.25f, -3f, 3f, 6.25f, 9.5f, 12.75f })
         {
             D.Box(f, "Pilastre", new Vector3(x, 2.45f, FacadeZ - 0.08f), new Vector3(0.28f, 4.9f, 0.16f), M.gold, false);

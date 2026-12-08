@@ -66,6 +66,36 @@ public class DesktopTestController : MonoBehaviour
     }
 
     // Sit down (pose = eyes, wider view, no walking) or stand up (pose = feet).
+    // Walls and furniture stop the player: a body-sized capsule (above step height) is swept along the move;
+    // if it hits something, the move slides along the obstacle instead of going through it.
+    private const float BodyRadius = 0.25f;
+    private Vector3 BlockedByWalls(Vector3 delta)
+    {
+        Vector3 free = SweepMove(delta);
+        if (free != Vector3.zero) return free;
+        Vector3 alongX = SweepMove(new Vector3(delta.x, 0f, 0f));   // slide along the wall
+        if (alongX != Vector3.zero) return alongX;
+        return SweepMove(new Vector3(0f, 0f, delta.z));
+    }
+
+    private Vector3 SweepMove(Vector3 delta)
+    {
+        float dist = delta.magnitude;
+        if (dist < 1e-5f) return Vector3.zero;
+        Vector3 feet = transform.position - Vector3.up * 1.6f;
+        Vector3 low = feet + Vector3.up * 0.45f, high = feet + Vector3.up * 1.5f;
+        var hits = Physics.CapsuleCastAll(low, high, BodyRadius, delta / dist, dist + 0.05f, ~0, QueryTriggerInteraction.Ignore);
+        foreach (var h in hits)
+        {
+            if (h.distance <= 0f && h.point == Vector3.zero) continue;   // started inside it: let the player walk out
+            if (h.rigidbody != null && !h.rigidbody.isKinematic) continue; // small loose objects (chips, glasses)
+            if (held != null && h.rigidbody == held) continue;
+            if (h.collider.transform.root.name.StartsWith("OVR")) continue;   // the (unused) VR rig's own colliders
+            return Vector3.zero;
+        }
+        return delta;
+    }
+
     private void OnPlayerMoved(Transform pose, bool sit)
     {
         seated = sit;
@@ -147,7 +177,7 @@ public class DesktopTestController : MonoBehaviour
         {
             float speed = kb.leftShiftKey.isPressed ? RunSpeed : WalkSpeed;
             Vector3 move = Quaternion.Euler(0, yaw, 0) * input.normalized;
-            transform.position += move * speed * Time.deltaTime;
+            transform.position += BlockedByWalls(move * speed * Time.deltaTime);
         }
 
         if (mouse.leftButton.wasPressedThisFrame)
