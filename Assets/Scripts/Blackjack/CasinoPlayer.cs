@@ -2,14 +2,14 @@ using System;
 using Oculus.Interaction.Locomotion;
 using UnityEngine;
 
-// Assoit / releve le joueur a une table de jeu, en VR comme en mode test desktop.
-// VR : le rig (OVRCameraRig) est deplace pour que la tete arrive au-dessus du siege, et la teleportation
-// est coupee tant qu'on est assis. Desktop : DesktopTestController ecoute l'evenement Moved.
+// Sits / stands the player at a game table, in VR as in desktop test mode.
+// VR: the rig (OVRCameraRig) is moved so that the head ends up above the seat, and teleportation
+// is turned off while seated. Desktop: DesktopTestController listens to the Moved event.
 public static class CasinoPlayer
 {
     public static bool Seated { get; private set; }
 
-    // (pose cible, assis ?) : pour assis, la pose est celle des yeux ; debout, celle des pieds.
+    // (target pose, seated?): when seated, the pose is the eyes' pose; when standing, the feet's.
     public static event Action<Transform, bool> Moved;
 
     public static void Sit(Transform eyes)
@@ -28,7 +28,7 @@ public static class CasinoPlayer
         Moved?.Invoke(feet, false);
     }
 
-    // Tourne puis deplace le rig pour que la tete (et non le centre du rig) arrive sur la cible.
+    // Turns then moves the rig so that the head (not the rig's center) lands on the target.
     private static void MoveRig(Transform target)
     {
         var rig = UnityEngine.Object.FindAnyObjectByType<OVRCameraRig>();

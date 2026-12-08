@@ -6,12 +6,12 @@ using UnityEngine.SceneManagement;
 
 // Menu "Casino/Roulette - Physical chips": updates the roulette table already in the open scene for betting with
 // real chips (RouletteTableGame): gives it the grabbable chip prefab and the white chip material, and deletes the
-// decorative chips that were lying on the table (Jeton_Roulette_1..6). Running it again changes nothing more.
+// decorative chips that were lying on the table (Roulette_Chip_1..6). Running it again changes nothing more.
 public static class CasinoRouletteChips
 {
-    private const string ChipPrefabPath = "Assets/Casino/Prefabs/Jeton.prefab";
-    private const string WhiteChipPath = "Assets/Casino/Materials/Jeton_Blanc.mat";
-    private const string DecorativePrefix = "Jeton_Roulette";
+    private const string ChipPrefabPath = "Assets/Casino/Prefabs/Chip.prefab";
+    private const string WhiteChipPath = "Assets/Casino/Materials/White_Chip.mat";
+    private const string DecorativePrefix = "Roulette_Chip";
 
     [MenuItem("Casino/Roulette - Physical chips (update the table)", false, 13)]
     public static void Run()

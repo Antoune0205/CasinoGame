@@ -5,24 +5,24 @@ using UnityEngine;
 using TMPro;
 using ithappy.Casino;
 
-// Machine a sous jouable.
-// Appui sur PLAY : mise, puis les VRAIS rouleaux de la machine tournent (script du pack PresetUVSlotMachine)
-// et s'arretent sur une combinaison gagnante ou perdante. L'ecran au-dessus affiche le resultat et les credits.
-// Si la machine n'a pas de rouleaux animes, on retombe sur l'affichage texte des rouleaux.
+// Playable slot machine.
+// Pressing PLAY: bet, then the machine's REAL reels spin (script from the PresetUVSlotMachine pack)
+// and stop on a winning or losing combination. The screen above shows the result and the credits.
+// If the machine has no animated reels, it falls back to the text display of the reels.
 public class SlotMachinePlay : MonoBehaviour
 {
-    [SerializeField] private TextMeshPro reelsText;   // ecran : etat / resultat
-    [SerializeField] private TextMeshPro infoText;    // ecran : mise / credits
+    [SerializeField] private TextMeshPro reelsText;   // screen: state / result
+    [SerializeField] private TextMeshPro infoText;    // screen: bet / credits
     [SerializeField] private AudioSource spinAudio;
     [SerializeField] private AudioSource winAudio;
-    [SerializeField] private GameObject winFx;        // confettis (optionnel)
+    [SerializeField] private GameObject winFx;        // confetti (optional)
     [SerializeField] private int bet = 10;
     [SerializeField, Range(0f, 1f)] private float winChance = 0.2f;
 
-    [Header("Ecran plein (menu Casino/12)")]
-    [SerializeField] private Transform screenAnchor;   // ou apparait le grand ecran de jeu
-    [SerializeField] private Transform seatEyes;       // yeux du joueur assis sur le tabouret
-    [SerializeField] private Transform standSpot;      // ou le joueur se releve
+    [Header("Full screen (menu Casino/12)")]
+    [SerializeField] private Transform screenAnchor;   // where the big game screen appears
+    [SerializeField] private Transform seatEyes;       // eyes of the player seated on the stool
+    [SerializeField] private Transform standSpot;      // where the player stands up
     public Transform ScreenAnchor => screenAnchor;
     public Transform SeatEyes => seatEyes;
     public Transform StandSpot => standSpot;
@@ -40,11 +40,11 @@ public class SlotMachinePlay : MonoBehaviour
         machine = GetComponentInParent<PresetUVSlotMachine>();
         if (machine == null) return;
 
-        // la machine ne joue plus toute seule : c'est le joueur qui lance
+        // the machine no longer plays by itself: the player starts it
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         typeof(PresetUVSlotMachine).GetField("autoPlay", flags)?.SetValue(machine, false);
 
-        // repere les combinaisons gagnantes / perdantes configurees dans le pack
+        // find the winning / losing combinations set up in the pack
         var list = typeof(PresetUVSlotMachine).GetField("presets", flags)?.GetValue(machine) as List<PresetUVSlotMachine.ResultPreset>;
         if (list != null)
             for (int i = 0; i < list.Count; i++)
@@ -59,13 +59,13 @@ public class SlotMachinePlay : MonoBehaviour
         if (infoText != null && !spinning) infoText.text = "Bet " + bet + "  |  Credits " + CasinoBank.Credits;
     }
 
-    // Test dans l'editeur (clic droit sur le composant) : donne 100 jetons et ouvre l'ecran.
-    [ContextMenu("Test : +100 jetons et jouer")]
+    // Test in the editor (right click on the component): gives 100 chips and opens the screen.
+    [ContextMenu("Test: +100 chips and play")]
     private void TestPlay() { CasinoBank.Win(100); Play(); }
 
     public void Play()
     {
-        // grand ecran de la machine (comme l'ATM) s'il existe dans la scene
+        // the machine's big screen (like the ATM) if it exists in the scene
         if (SlotScreen.Instance != null) { SlotScreen.Instance.Open(this); return; }
         if (spinning || (machine != null && machine.IsSpinning)) return;
         if (!CasinoBank.TryBet(bet))
@@ -76,7 +76,7 @@ public class SlotMachinePlay : MonoBehaviour
         StartCoroutine(machine != null && winPresets.Count > 0 && losePresets.Count > 0 ? SpinReal() : SpinText());
     }
 
-    // ------------------------------------------------------------------ appele par le grand ecran
+    // ------------------------------------------------------------------ called by the big screen
     public void SpinMachine(bool win)
     {
         if (reelsText != null) reelsText.text = "SPINNING...";
@@ -98,7 +98,7 @@ public class SlotMachinePlay : MonoBehaviour
         }
     }
 
-    // ------------------------------------------------------------------ vrais rouleaux
+    // ------------------------------------------------------------------ real reels
     private IEnumerator SpinReal()
     {
         spinning = true;
@@ -127,7 +127,7 @@ public class SlotMachinePlay : MonoBehaviour
         }
     }
 
-    // ------------------------------------------------------------------ secours : rouleaux en texte
+    // ------------------------------------------------------------------ fallback: reels as text
     private IEnumerator SpinText()
     {
         spinning = true;

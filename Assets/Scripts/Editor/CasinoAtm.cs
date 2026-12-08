@@ -20,7 +20,7 @@ public static class CasinoAtm
     private const string AtmScenePath = "Assets/Scenes/" + AtmTravel.AtmSceneName + ".unity";
     private const string SampleScenePath = "Assets/Scenes/SampleScene.unity";
     private const string Chime = "Assets/ithappy/Casino_Free/Sound/Callum Donaldson - Casino Tones - Ascending Win Chime.wav";
-    private const string Ambiance = "Assets/Casino/Audio/Ambiance_Casino.wav";
+    private const string AmbiencePath = "Assets/Casino/Audio/Casino_Ambience.wav";
 
     // Size of the ATM button in the casino: 1 = normal size of the poke button, 1.5 = 50% bigger, etc.
     private const float ButtonSize = 1.3f;
@@ -39,7 +39,7 @@ public static class CasinoAtm
 
     private const string PropsFolder = "Assets/ithappy/Casino_Free/Prefabs/Assets/";
 
-    private static readonly string[] ChipMats = { "Jeton_Blanc", "Jeton_Rouge", "Jeton_Bleu", "Jeton_Vert", "Jeton_Noir" };
+    private static readonly string[] ChipMats = { "White_Chip", "Red_Chip", "Blue_Chip", "Green_Chip", "Black_Chip" };
     private static readonly Color[] ChipColors =
     {
         new Color(0.92f, 0.92f, 0.92f), new Color(0.80f, 0.10f, 0.10f), new Color(0.10f, 0.25f, 0.85f),
@@ -149,15 +149,15 @@ public static class CasinoAtm
         player.transform.SetPositionAndRotation(spawn.transform.position, spawn.transform.rotation);
 
         // materials (existing casino materials are reused, not modified)
-        var marble = CasinoSetup.Mat("Marbre", new Color(0.85f, 0.83f, 0.8f));
-        var wallMat = CasinoSetup.Mat("Mur_Noir", new Color(0.06f, 0.06f, 0.07f));
-        var panelMat = CasinoSetup.Mat("Mur_Bordeaux", new Color(0.35f, 0.05f, 0.08f));
-        var ceiling = CasinoSetup.Mat("Plafond", new Color(0.1f, 0.1f, 0.1f));
-        var black = CasinoSetup.Mat("Noir_Brillant", new Color(0.03f, 0.03f, 0.03f));
-        var wood = CasinoSetup.Mat("Bois_Fonce", new Color(0.22f, 0.11f, 0.05f));
-        var gold = CasinoSetup.Mat("Or", new Color(1f, 0.75f, 0.2f));
-        var carpet = CasinoSetup.Mat("Moquette_Rouge", new Color(0.45f, 0.04f, 0.06f));
-        var spot = CasinoSetup.Mat("Spot_Plafond", new Color(1f, 0.95f, 0.8f));
+        var marble = CasinoSetup.Mat("Marble", new Color(0.85f, 0.83f, 0.8f));
+        var wallMat = CasinoSetup.Mat("Black_Wall", new Color(0.06f, 0.06f, 0.07f));
+        var panelMat = CasinoSetup.Mat("Burgundy_Wall", new Color(0.35f, 0.05f, 0.08f));
+        var ceiling = CasinoSetup.Mat("Ceiling", new Color(0.1f, 0.1f, 0.1f));
+        var black = CasinoSetup.Mat("Glossy_Black", new Color(0.03f, 0.03f, 0.03f));
+        var wood = CasinoSetup.Mat("Dark_Wood", new Color(0.22f, 0.11f, 0.05f));
+        var gold = CasinoSetup.Mat("Gold", new Color(1f, 0.75f, 0.2f));
+        var carpet = CasinoSetup.Mat("Red_Carpet", new Color(0.45f, 0.04f, 0.06f));
+        var spot = CasinoSetup.Mat("Spot_Ceiling", new Color(1f, 0.95f, 0.8f));
 
         // lighting: warm ambient; each ceiling spot below has its own light
         RenderSettings.ambientMode = AmbientMode.Flat;
@@ -251,10 +251,10 @@ public static class CasinoAtm
         Key(pad, machine, "Key_Exit", new Vector3(0.45f, -0.27f, 0f), "EXIT", AtmKey.KeyAction.Exit, 0);
 
         // spatial ambient sound (speaker in a corner)
-        var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(Ambiance);
+        var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(AmbiencePath);
         if (clip != null)
         {
-            var speaker = Box(room, "Speaker", new Vector3(-2.75f, 2.7f, Z1 - 0.3f), new Vector3(0.3f, 0.45f, 0.3f), CasinoSetup.Mat("Enceinte", Color.black));
+            var speaker = Box(room, "Speaker", new Vector3(-2.75f, 2.7f, Z1 - 0.3f), new Vector3(0.3f, 0.45f, 0.3f), CasinoSetup.Mat("Speaker", Color.black));
             var amb = speaker.gameObject.AddComponent<AudioSource>();
             amb.clip = clip;
             amb.volume = 0.3f;

@@ -58,7 +58,7 @@ public static class CasinoWallDecor
         foreach (var box in Object.FindObjectsByType<BoxCollider>(FindObjectsSortMode.None))
         {
             string n = box.name.ToLower();
-            if (box.isTrigger || !(n.StartsWith("mur") || n.Contains("wall"))) continue;
+            if (box.isTrigger || !(n.StartsWith("wall") || n.Contains("wall"))) continue;
             Bounds b = box.bounds;
             if (b.size.y < 2.2f) continue;
             bool alongX = b.size.x > b.size.z;
