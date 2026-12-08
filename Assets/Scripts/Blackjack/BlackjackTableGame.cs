@@ -185,7 +185,7 @@ public class BlackjackTableGame : MonoBehaviour
     {
         // the totals turn smoothly towards the player (staying upright)
         foreach (var t in new[] { playerTotal, dealerTotal })
-            if (t != null) CasinoPlayer.FaceHead(BadgeOf(t));
+            if (t != null) CasinoPlayer.FaceHead(BadgeOf(t), seatEyes);
     }
 
     // ================================================================ buttons

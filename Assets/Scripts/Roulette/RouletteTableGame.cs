@@ -339,7 +339,7 @@ public class RouletteTableGame : MonoBehaviour
 
         // the winning number turns smoothly towards the player (staying upright)
         if (resultBadge == null) return;
-        CasinoPlayer.FaceHead(resultBadge.transform.parent != null ? resultBadge.transform.parent : resultBadge.transform);
+        CasinoPlayer.FaceHead(resultBadge.transform.parent != null ? resultBadge.transform.parent : resultBadge.transform, seatEyes);
     }
 
     private static Vector3 BallPos(float angle, float r, float h) => Quaternion.Euler(0f, angle, 0f) * new Vector3(0f, h, r);

@@ -1,0 +1,93 @@
+using System.Collections;
+using System.Collections.Generic;
+using Oculus.Interaction.Locomotion;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+// VR: gives the player the same height as the casino's characters (dealers, barman, guests).
+// The headset reports the real eye height of the person (and it is wrong if they play seated,
+// or if the Quest floor is badly set). The game measures the eye height of the characters in the scene,
+// then shifts the player with the Meta locomotor's HeightOffset so that their eyes match it.
+// Done a few seconds after each scene loads, and each time the player stands up from a table.
+// Nothing to set up: it starts by itself. No effect in desktop test mode.
+public class PlayerHeight : MonoBehaviour
+{
+    private const float DefaultEye = 1.62f;          // if no character is found
+    private const float MinEye = 1.45f, MaxEye = 1.80f;
+
+    private static PlayerHeight instance;
+    private static float sceneEye = -1f;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void Boot()
+    {
+        if (instance != null) return;
+        var go = new GameObject("[PlayerHeight]");
+        DontDestroyOnLoad(go);
+        instance = go.AddComponent<PlayerHeight>();
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetOnPlay() { instance = null; sceneEye = -1f; }
+
+    private void OnEnable() { SceneManager.sceneLoaded += OnSceneLoaded; }
+    private void OnDisable() { SceneManager.sceneLoaded -= OnSceneLoaded; }
+
+    private void Start() { StartCoroutine(CalibrateLater()); }
+
+    private void OnSceneLoaded(Scene s, LoadSceneMode m)
+    {
+        sceneEye = -1f;
+        StartCoroutine(CalibrateLater());
+    }
+
+    // waits for the headset tracking to be ready (the eye height is 0 during the first frames)
+    private IEnumerator CalibrateLater()
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            yield return new WaitForSeconds(1f);
+            if (Calibrate()) yield break;
+        }
+    }
+
+    public static bool Calibrate()
+    {
+        if (!CasinoPlayer.InVR || CasinoPlayer.Seated) return false;
+        var rig = FindAnyObjectByType<OVRCameraRig>();
+        var loco = FindAnyObjectByType<FirstPersonLocomotor>();
+        if (rig == null || loco == null || rig.centerEyeAnchor == null || rig.trackingSpace == null) return false;
+
+        // real eye height of the person, above the floor of the tracking space
+        float real = rig.trackingSpace.InverseTransformPoint(rig.centerEyeAnchor.position).y;
+        if (real < 0.4f) return false;   // tracking not ready yet
+
+        if (sceneEye < 0f) sceneEye = MeasureCharacters();
+        loco.HeightOffset = Mathf.Clamp(sceneEye - real, -0.6f, 0.9f);
+        Debug.Log("[PlayerHeight] real eyes " + real.ToString("0.00") + " m, characters' eyes " + sceneEye.ToString("0.00")
+                  + " m, offset " + loco.HeightOffset.ToString("0.00") + " m");
+        return true;
+    }
+
+    // median eye height of the humanoid characters (standing ones: seated guests would lower it)
+    private static float MeasureCharacters()
+    {
+        var eyes = new List<float>();
+        foreach (var a in FindObjectsByType<Animator>(FindObjectsSortMode.None))
+        {
+            if (!a.isHuman || a.GetComponentInParent<OVRCameraRig>() != null) continue;
+            Transform head = a.GetBoneTransform(HumanBodyBones.Head);
+            if (head == null) continue;
+            float feet = float.MaxValue;
+            foreach (var r in a.GetComponentsInChildren<SkinnedMeshRenderer>())
+                feet = Mathf.Min(feet, r.bounds.min.y);
+            Transform foot = a.GetBoneTransform(HumanBodyBones.LeftFoot);
+            if (feet == float.MaxValue) feet = foot != null ? foot.position.y - 0.08f : a.transform.position.y;
+            float eye = head.position.y + 0.09f - feet;   // eyes are ~9 cm above the head bone
+            if (eye > 1.2f && eye < 2.3f) eyes.Add(eye);  // ignore seated characters and odd models
+        }
+        if (eyes.Count == 0) return DefaultEye;
+        eyes.Sort();
+        return Mathf.Clamp(eyes[eyes.Count / 2], MinEye, MaxEye);
+    }
+}

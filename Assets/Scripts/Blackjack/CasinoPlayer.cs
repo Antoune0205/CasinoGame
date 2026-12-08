@@ -48,11 +48,12 @@ public static class CasinoPlayer
         return best != null ? best.transform : null;
     }
 
-    // Smoothly turns a panel towards the player, staying upright (horizontal rotation only):
-    // it does not tilt with every small head movement in VR.
-    public static void FaceHead(Transform panel, float smooth = 6f)
+    // Turns a panel towards the player, staying upright (horizontal rotation only).
+    // VR: if a fixed point is given (the seat's eyes), the panel faces it and stays still: a panel that
+    // turns while you walk around looks like it is floating / moving in the headset.
+    public static void FaceHead(Transform panel, Transform vrAnchor = null, float smooth = 6f)
     {
-        var head = Head();
+        var head = InVR && vrAnchor != null ? vrAnchor : Head();
         if (panel == null || head == null) return;
         Vector3 d = panel.position - head.position;
         d.y = 0f;
@@ -75,6 +76,7 @@ public static class CasinoPlayer
         SetTeleport(true);
         MoveRig(feet, false);
         Moved?.Invoke(feet, false);
+        PlayerHeight.Calibrate();
     }
 
     // VR: moves go through Meta's FirstPersonLocomotor (Interactions Rig). It puts the player back on its own
