@@ -119,6 +119,7 @@ public static class CasinoBlackjackScene
         var anim = dealerGo.GetComponentInChildren<Animator>();
         var hips = anim != null ? anim.GetBoneTransform(HumanBodyBones.Hips) : null;
         H = hips != null ? Mathf.Clamp(hips.position.y * 0.93f, 0.72f, 0.95f) : 0.9f;
+        CasinoDealerFace.Apply(dealerGo, anim);   // tete avec la photo (Assets/Casino/Textures/Croupier_Photo.png)
 
         var felt = CasinoDecor.Mat("Feutre_Vert", new Color(0.02f, 0.28f, 0.14f), 0f, 0.05f);
         var leather = CasinoDecor.Mat("Cuir_Noir", new Color(0.03f, 0.025f, 0.025f), 0f, 0.6f);
@@ -244,16 +245,33 @@ public static class CasinoBlackjackScene
         game.slots = new GameObject[calls.Length];
         for (int i = 0; i < calls.Length; i++)
         {
-            var b = CasinoGames.PokeButton(row, "Bouton_" + i, row.TransformPoint(new Vector3((i - 2.5f) * game.slotSpacing, 0f, 0f)), Quaternion.Euler(45f, 0f, 0f), "-", calls[i]);
-            if (b != null) b.transform.localScale *= 0.85f;
-            game.slots[i] = b;
+            game.slots[i] = SlotButton(row, "Bouton_" + i, row.TransformPoint(new Vector3((i - 2.5f) * game.slotSpacing, 0f, 0f)), calls[i], game.slotSpacing * 0.85f);
         }
 
         return game;
     }
 
+    // Bouton poke a la bonne taille : le prefab de Meta fait ~3 m de large, on le ramene a "width"
+    // (comme le menu "Taille des boutons"), avec la zone de rayon pour l'actionner de loin.
+    internal static GameObject SlotButton(Transform row, string name, Vector3 pos, UnityEngine.Events.UnityAction call, float width)
+    {
+        var b = CasinoGames.PokeButton(row, name, pos, Quaternion.Euler(45f, 0f, 0f), "-", call);
+        if (b == null) return null;
+        var panel = b.GetComponentsInChildren<Renderer>(true).FirstOrDefault(r => r.name == "ButtonPanel");
+        var rends = panel != null ? new[] { panel } : b.GetComponentsInChildren<Renderer>(true);
+        if (rends.Length > 0)
+        {
+            Bounds bb = rends[0].bounds;
+            foreach (var r in rends) bb.Encapsulate(r.bounds);
+            float w = Mathf.Max(bb.size.x, bb.size.z);
+            if (w > 0.001f) b.transform.localScale *= width / w;
+        }
+        CasinoFix3.AddRay(b, call);
+        return b;
+    }
+
     // petit panneau sombre avec un gros chiffre, tourne vers le joueur par le jeu
-    private static TextMeshPro Badge(Transform parent, string name, Vector3 pos, Material back)
+    internal static TextMeshPro Badge(Transform parent, string name, Vector3 pos, Material back)
     {
         var badge = new GameObject(name).transform;
         badge.SetParent(parent, false);
@@ -267,7 +285,7 @@ public static class CasinoBlackjackScene
         return tmp;
     }
 
-    private static RuntimeAnimatorController DealerController()
+    internal static RuntimeAnimatorController DealerController()
     {
         if (!AssetDatabase.IsValidFolder(AnimDir)) AssetDatabase.CreateFolder("Assets/Casino", "Animations");
         string path = AnimDir + "/Croupier.controller";
@@ -286,7 +304,7 @@ public static class CasinoBlackjackScene
 
     // ================================================================ petits outils
 
-    private static Transform Marker(Transform parent, string name, Vector3 pos, Quaternion rot)
+    internal static Transform Marker(Transform parent, string name, Vector3 pos, Quaternion rot)
     {
         var t = new GameObject(name).transform;
         t.SetParent(parent, false);
@@ -294,7 +312,7 @@ public static class CasinoBlackjackScene
         return t;
     }
 
-    private static GameObject Child(Transform parent, PrimitiveType type, string name, Vector3 localPos, Vector3 scale, Material m)
+    internal static GameObject Child(Transform parent, PrimitiveType type, string name, Vector3 localPos, Vector3 scale, Material m)
     {
         var go = GameObject.CreatePrimitive(type);
         go.name = name;
@@ -305,7 +323,7 @@ public static class CasinoBlackjackScene
         return go;
     }
 
-    private static TextMeshPro MakeScreen(Transform parent, string name, Vector3 localPos, Vector2 rect, float size)
+    internal static TextMeshPro MakeScreen(Transform parent, string name, Vector3 localPos, Vector2 rect, float size)
     {
         var tmp = CasinoGames.MakeText(parent, name, "BLACKJACK", parent.TransformPoint(localPos), parent.rotation, size, Color.white, rect);
         tmp.alignment = TextAlignmentOptions.Center;
@@ -318,13 +336,13 @@ public static class CasinoBlackjackScene
     }
 
     // texte imprime sur le feutre
-    private static void FeltText(Transform parent, string text, Vector3 pos, float size)
+    internal static void FeltText(Transform parent, string text, Vector3 pos, float size)
     {
         var tmp = CasinoGames.MakeText(parent, "Feutre_Texte", text, pos, Quaternion.Euler(90f, 0f, 0f), size, new Color(0.95f, 0.78f, 0.35f), new Vector2(0.9f, 0.05f));
         tmp.fontStyle = FontStyles.Bold;
     }
 
-    private static GameObject MeshObj(Transform parent, string name, Mesh mesh, Material m, bool collider)
+    internal static GameObject MeshObj(Transform parent, string name, Mesh mesh, Material m, bool collider)
     {
         var go = new GameObject(name);
         go.transform.SetParent(parent, false);
@@ -334,7 +352,7 @@ public static class CasinoBlackjackScene
         return go;
     }
 
-    private static Mesh SaveMesh(Mesh m)
+    internal static Mesh SaveMesh(Mesh m)
     {
         if (!AssetDatabase.IsValidFolder(MeshDir)) AssetDatabase.CreateFolder("Assets/Casino", "Meshes");
         string path = MeshDir + "/" + m.name + ".asset";

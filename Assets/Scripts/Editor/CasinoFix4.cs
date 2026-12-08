@@ -35,6 +35,7 @@ public static class CasinoFix4
             Bounds b = rends[0].bounds;
             foreach (var r in rends) b.Encapsulate(r.bounds);
             float width = Mathf.Max(b.size.x, b.size.z);
+            if (width < 0.5f) continue;   // deja a la bonne taille (ex. boutons des tables avec croupier) : on n'y touche pas
             float wanted = (w.name.Contains("Carte") || w.name.Contains("Rester") || w.name.Contains("Distribuer_BJ")) ? 0.16f : 0.25f;
             if (width > 0.001f)
             {
