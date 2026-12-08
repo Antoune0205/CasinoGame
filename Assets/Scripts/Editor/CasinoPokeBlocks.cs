@@ -10,20 +10,31 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Menu "Casino/16": every poke button of the open scene now uses Meta's "Poke Interaction" Building Block.
+// Menu "Casino/16": the poke buttons of the open scene use Meta's "Poke Interaction" Building Block
+// (Meta XR All-in-One), WITHOUT changing the games: same look, same labels, same actions, same place.
 // For each button:
-//  1. a "Zone_Poke" rectangle is created exactly on the face of the button (size of its old poke surface);
-//  2. the Building Block "Poke Interaction" is installed on it (same as the "+" in the Building Blocks window);
-//  3. everything that listened to the old poke (the button's action, its press animation, its colors,
-//     its sound) is plugged into the new Building Block poke;
-//  4. the old poke component is turned off (not deleted: the buttons keep their look and their prefab link).
-// The ray ("Rayon") of each button is not touched: buttons still work from a distance.
-// Can be run again: buttons that already have the Building Block are skipped.
+//  1. the "Poke Interaction" Building Block is installed inside the button (as with the "+" of the
+//     Building Blocks window);
+//  2. it is aligned exactly on the button: its touch surface takes the position, size and sensitivity
+//     of the old one; its own visual (a second rounded box) is hidden, the button keeps its own;
+//  3. inside the button only, what listened to the old poke (action, press animation, colors, sound)
+//     is plugged into the Building Block; the old poke component is turned off (not deleted).
+// The Building Block also adds poke interactors to the VR rig, which already has them: those duplicates
+// are removed. The ray ("Rayon") of each button is not touched. Can be run again (converted buttons are skipped).
 public static class CasinoPokeBlocks
 {
     private const string PokeBlockId = "5838e892-31a4-4f65-a415-dc108aefa14c";
-    private const string ZoneName = "Zone_Poke";
+    private const string BlockTag = "[BuildingBlock]";
     private static bool running;
+
+    // reglages de sensibilite recopies de l'ancien poke (pour que les boutons reagissent comme avant)
+    private static readonly string[] PokeSettings =
+    {
+        "_enterHoverNormal", "_enterHoverTangent", "_exitHoverNormal", "_exitHoverTangent",
+        "_cancelSelectNormal", "_cancelSelectTangent", "_minThresholds", "_dragThresholds",
+        "_positionPinning", "_recoilAssist", "_closeDistanceThreshold", "_tiebreakerScore",
+        "_maxInteractors", "_maxSelectingInteractors",
+    };
 
     [MenuItem("Casino/16 - Boutons : Building Block Poke Interaction", false, 16)]
     public static async void Run()
@@ -31,7 +42,7 @@ public static class CasinoPokeBlocks
         if (running) return;
 
         var olds = UnityEngine.Object.FindObjectsByType<PokeInteractable>(FindObjectsInactive.Include, FindObjectsSortMode.None)
-            .Where(p => p.enabled && !IsBlockPoke(p) && p.GetComponentInParent<OVRCameraRig>(true) == null)
+            .Where(p => p.enabled && !IsBlockPoke(p) && !HasBlockPoke(p) && p.GetComponentInParent<OVRCameraRig>(true) == null)
             .ToList();
         if (olds.Count == 0)
         {
@@ -40,7 +51,8 @@ public static class CasinoPokeBlocks
         }
         if (!EditorUtility.DisplayDialog("Poke Interaction",
                 olds.Count + " boutons vont utiliser le Building Block Meta \"Poke Interaction\".\n\n" +
-                "Leur apparence et leurs actions (PLAY, BET, SPIN...) ne changent pas. La scene sera sauvegardee.",
+                "Leur apparence, leur place et leurs actions (PLAY, BET, SPIN...) ne changent pas. " +
+                "Rien d'autre dans la scene n'est modifie. La scene sera sauvegardee.",
                 "Convertir", "Annuler"))
             return;
 
@@ -48,39 +60,29 @@ public static class CasinoPokeBlocks
         var log = new List<string>();
         try
         {
-            // 1. une zone rectangulaire sur la face de chaque bouton
-            var zones = new List<(PokeInteractable old, GameObject zone)>();
+            EditorUtility.DisplayProgressBar("Poke Interaction", "Installation du Building Block...", 0.3f);
+            var before = SceneTransforms();
+            await InstallOn(olds.Select(o => o.gameObject).ToList());
+
+            int ok = 0, links = 0;
             foreach (var old in olds)
             {
-                var zone = MakeZone(old);
-                if (zone != null) zones.Add((old, zone));
-                else log.Add("! " + PathOf(old.transform) + " : surface introuvable");
-            }
-
-            // 2. le Building Block sur toutes les zones
-            EditorUtility.DisplayProgressBar("Poke Interaction", "Installation du Building Block...", 0.5f);
-            await InstallOn(zones.Select(z => z.zone).ToList());
-
-            // 3. et 4. rebrancher puis couper l'ancien poke
-            var map = new Dictionary<UnityEngine.Object, UnityEngine.Object>();
-            int ok = 0;
-            foreach (var (old, zone) in zones)
-            {
-                var fresh = zone.GetComponentsInChildren<PokeInteractable>(true).FirstOrDefault();
+                var fresh = FindBlockPoke(old);
                 if (fresh == null) { log.Add("! " + PathOf(old.transform) + " : Building Block non installe"); continue; }
-                Clean(fresh);
-                map[old] = fresh;
+                if (!Align(old, fresh)) { log.Add("! " + PathOf(old.transform) + " : surface introuvable"); continue; }
+                links += Retarget(old, fresh);
                 Undo.RecordObject(old, "Poke");
                 old.enabled = false;
                 EditorUtility.SetDirty(old);
                 ok++;
             }
-            int links = Retarget(map);
+            int extra = RemoveExtras(before);
 
             var scene = SceneManager.GetActiveScene();
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             log.Insert(0, "+ " + ok + " boutons avec le Building Block Poke Interaction (" + links + " liens rebranches)");
+            if (extra > 0) log.Insert(1, "= " + extra + " objets en double ajoutes par Meta retires (le rig VR les avait deja)");
         }
         catch (Exception e)
         {
@@ -97,89 +99,129 @@ public static class CasinoPokeBlocks
         EditorUtility.DisplayDialog("Poke Interaction", string.Join("\n", log.Take(25)), "OK");
     }
 
-    private static bool IsBlockPoke(PokeInteractable p)
+    private static bool IsBlockPoke(PokeInteractable p) => p.name.StartsWith(BlockTag);
+
+    private static bool HasBlockPoke(PokeInteractable p) => FindBlockPoke(p) != null;
+
+    private static PokeInteractable FindBlockPoke(PokeInteractable old)
     {
-        for (var t = p.transform; t != null; t = t.parent)
-            if (t.name == ZoneName || t.name.StartsWith("[BuildingBlock]")) return true;
-        return false;
+        foreach (Transform child in old.transform)
+            if (child.name.StartsWith(BlockTag))
+            {
+                var p = child.GetComponent<PokeInteractable>();
+                if (p != null) return p;
+            }
+        return null;
     }
 
-    // Rectangle (RectTransform) pose sur la surface de l'ancien poke, a sa taille :
-    // le Building Block s'etire dessus et regle sa zone de contact tout seul.
-    private static GameObject MakeZone(PokeInteractable old)
+    // Le Building Block prend exactement la place de l'ancien poke.
+    private static bool Align(PokeInteractable old, PokeInteractable fresh)
     {
-        var so = new SerializedObject(old);
-        var patch = so.FindProperty("_surfacePatch").objectReferenceValue as Component;
-        if (patch == null) return null;
-        Transform surf = patch.transform;
-        var clipper = surf.GetComponentInChildren<BoundsClipper>(true);
-        Vector3 size = clipper != null ? clipper.Size : Vector3.one * 0.1f;
-        Vector3 center = clipper != null ? clipper.Position : Vector3.zero;
+        var oldPatch = new SerializedObject(old).FindProperty("_surfacePatch").objectReferenceValue as Component;
+        var newPatch = new SerializedObject(fresh).FindProperty("_surfacePatch").objectReferenceValue as Component;
+        if (oldPatch == null || newPatch == null) return false;
+        Transform oldSurf = oldPatch.transform, newSurf = newPatch.transform;
 
-        var existing = surf.Find(ZoneName);
-        if (existing != null) Undo.DestroyObjectImmediate(existing.gameObject);
+        // 1. la racine du bloc dans le repere du bouton (son echelle 0.05 venait en plus de celle du bouton)
+        Undo.RecordObject(fresh.transform, "Poke");
+        fresh.transform.localPosition = Vector3.zero;
+        fresh.transform.localRotation = Quaternion.identity;
+        fresh.transform.localScale = Vector3.one;
 
-        var zone = new GameObject(ZoneName, typeof(RectTransform));
-        Undo.RegisterCreatedObjectUndo(zone, "Zone_Poke");
-        var rt = (RectTransform)zone.transform;
-        rt.SetParent(surf, false);
-        rt.localPosition = center;
-        rt.localRotation = Quaternion.identity;
-        rt.localScale = Vector3.one;
-        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.sizeDelta = new Vector2(Mathf.Abs(size.x), Mathf.Abs(size.y));
-        return zone;
-    }
+        // 2. sa surface exactement sur l'ancienne surface (position, orientation, taille)
+        Undo.RecordObject(newSurf, "Poke");
+        newSurf.SetPositionAndRotation(oldSurf.position, oldSurf.rotation);
+        Vector3 pl = newSurf.parent != null ? newSurf.parent.lossyScale : Vector3.one;
+        Vector3 ol = oldSurf.lossyScale;
+        newSurf.localScale = new Vector3(Div(ol.x, pl.x), Div(ol.y, pl.y), Div(ol.z, pl.z));
 
-    // Le Building Block est fait pour un Canvas UI : ici, pas de Canvas, le poke agit directement.
-    private static void Clean(PokeInteractable fresh)
-    {
-        var root = fresh.transform;
-        foreach (var pc in root.GetComponentsInChildren<PointableCanvas>(true)) Undo.DestroyObjectImmediate(pc);
-        var so = new SerializedObject(fresh);
-        so.FindProperty("_pointableElement").objectReferenceValue = null;
-        so.ApplyModifiedPropertiesWithoutUndo();
-        foreach (var plane in root.GetComponentsInChildren<PlaneSurface>(true))
+        var oldClip = oldSurf.GetComponent<BoundsClipper>();
+        var newClip = newSurf.GetComponent<BoundsClipper>();
+        if (oldClip != null && newClip != null)
         {
-            var ps = new SerializedObject(plane);
-            var ds = ps.FindProperty("_doubleSided");
-            if (ds != null) { ds.boolValue = true; ps.ApplyModifiedPropertiesWithoutUndo(); }   // comme l'ancien bouton
+            Undo.RecordObject(newClip, "Poke");
+            newClip.Position = oldClip.Position;
+            newClip.Size = oldClip.Size;
+            EditorUtility.SetDirty(newClip);
         }
-        // force la taille de la zone de contact (au cas ou le driver ne s'est pas encore execute)
-        var rt = root.parent as RectTransform;
-        foreach (var bc in root.GetComponentsInChildren<BoundsClipper>(true))
+        var oldPlane = oldSurf.GetComponent<PlaneSurface>();
+        var newPlane = newSurf.GetComponent<PlaneSurface>();
+        if (oldPlane != null && newPlane != null) CopyProps(oldPlane, newPlane, "_facing", "_doubleSided", "_width", "_height");
+
+        // 3. meme sensibilite que l'ancien bouton
+        CopyProps(old, fresh, PokeSettings);
+
+        // 4. le bouton garde son propre visuel : celui du bloc (une 2e boite arrondie) est cache
+        foreach (var vis in fresh.GetComponentsInChildren<PokeInteractableVisual>(true))
         {
-            if (rt != null) bc.Size = new Vector3(rt.sizeDelta.x, rt.sizeDelta.y, 0.01f);
-            EditorUtility.SetDirty(bc);
+            Undo.RecordObject(vis.gameObject, "Poke");
+            vis.gameObject.SetActive(false);
         }
         EditorUtility.SetDirty(fresh);
+        return true;
     }
 
-    // Tout ce qui pointait sur l'ancien poke (action du bouton, animation, couleurs, son) pointe sur le nouveau.
-    private static int Retarget(Dictionary<UnityEngine.Object, UnityEngine.Object> map)
+    private static float Div(float a, float b) => Mathf.Abs(b) > 1e-6f ? a / b : a;
+
+    private static void CopyProps(UnityEngine.Object from, UnityEngine.Object to, params string[] names)
+    {
+        var src = new SerializedObject(from);
+        var dst = new SerializedObject(to);
+        foreach (var n in names)
+        {
+            var p = src.FindProperty(n);
+            if (p != null && dst.FindProperty(n) != null) dst.CopyFromSerializedProperty(p);
+        }
+        dst.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // Dans le bouton seulement : ce qui pointait sur l'ancien poke (action, animation, couleurs, son)
+    // pointe sur le Building Block. Rien en dehors du bouton n'est modifie.
+    private static int Retarget(PokeInteractable old, PokeInteractable fresh)
     {
         int n = 0;
-        if (map.Count == 0) return 0;
-        var fresh = new HashSet<UnityEngine.Object>(map.Values);
-        foreach (var mb in UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (var mb in old.GetComponentsInChildren<MonoBehaviour>(true))
         {
-            if (mb == null || fresh.Contains(mb) || map.ContainsKey(mb)) continue;
+            if (mb == null || mb == old || mb.transform.IsChildOf(fresh.transform)) continue;
             var so = new SerializedObject(mb);
             var it = so.GetIterator();
             bool changed = false;
             while (it.Next(true))
             {
                 if (it.propertyType != SerializedPropertyType.ObjectReference) continue;
-                var v = it.objectReferenceValue;
-                if (v != null && map.TryGetValue(v, out var to)) { it.objectReferenceValue = to; changed = true; n++; }
+                if (it.objectReferenceValue == old) { it.objectReferenceValue = fresh; changed = true; n++; }
             }
             if (changed) { so.ApplyModifiedProperties(); EditorUtility.SetDirty(mb); }
         }
         return n;
     }
 
-    // exactement comme le "+" de la fenetre Building Blocks, avec les objets selectionnes (BlockData.AddToObjects)
+    // Tout ce que l'installation a cree en dehors des boutons (interacteurs ajoutes au rig, objets racine).
+    private static HashSet<Transform> SceneTransforms()
+    {
+        var set = new HashSet<Transform>();
+        foreach (var root in SceneManager.GetActiveScene().GetRootGameObjects())
+            foreach (var t in root.GetComponentsInChildren<Transform>(true)) set.Add(t);
+        return set;
+    }
+
+    private static int RemoveExtras(HashSet<Transform> before)
+    {
+        var extras = new List<GameObject>();
+        foreach (var root in SceneManager.GetActiveScene().GetRootGameObjects())
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (before.Contains(t)) continue;
+                if (t.parent != null && !before.Contains(t.parent)) continue;   // on ne garde que le haut de chaque ajout
+                bool isOurBlock = t.name.StartsWith(BlockTag) && t.GetComponent<PokeInteractable>() != null
+                                  && t.parent != null && t.parent.GetComponent<PokeInteractable>() != null;
+                if (!isOurBlock) extras.Add(t.gameObject);
+            }
+        foreach (var go in extras) if (go != null) Undo.DestroyObjectImmediate(go);
+        return extras.Count;
+    }
+
+    // exactement comme le "+" de la fenetre Building Blocks, sur les objets selectionnes
     private static async Task InstallOn(List<GameObject> targets)
     {
         if (targets.Count == 0) return;
@@ -190,20 +232,20 @@ public static class CasinoPokeBlocks
         var data = get.Invoke(null, new object[] { PokeBlockId }) ?? throw new Exception("Building Block Poke Interaction introuvable");
         const BindingFlags F = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
+        bool Installed(GameObject t) => t == null || t.transform.Cast<Transform>().Any(c => c.name.StartsWith(BlockTag));
+
         var many = data.GetType().GetMethod("AddToObjects", F);
         if (many != null && targets.Count > 1)
         {
             await (Task)many.Invoke(data, new object[] { targets });
-            if (targets.All(t => t != null && t.GetComponentInChildren<PokeInteractable>(true) != null)) return;
+            if (targets.All(Installed)) return;
         }
-        // un par un (ou ceux qui ont ete oublies)
         var one = data.GetType().GetMethod("AddToProject", F) ?? throw new Exception("SDK Meta : AddToProject introuvable");
         for (int i = 0; i < targets.Count; i++)
         {
-            var t = targets[i];
-            if (t == null || t.GetComponentInChildren<PokeInteractable>(true) != null) continue;
+            if (Installed(targets[i])) continue;
             EditorUtility.DisplayProgressBar("Poke Interaction", "Bouton " + (i + 1) + " / " + targets.Count, (i + 1f) / targets.Count);
-            await (Task)one.Invoke(data, new object[] { t, null });
+            await (Task)one.Invoke(data, new object[] { targets[i], null });
         }
     }
 
