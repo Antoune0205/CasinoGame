@@ -28,10 +28,11 @@ public class DesktopTestController : MonoBehaviour
 
     private Camera cam;
     private float yaw, pitch;
-    private bool showHelp = true;
+    private bool showHelp = false;   // F1 pour afficher l'aide
     private string lastAction = "";
     private float lastActionTime = -10f;
     private readonly List<Behaviour> disabled = new List<Behaviour>();
+    private int skipLook;
     private bool seated;   // sitting at a game table (CasinoPlayer.Sit): no walking
     private Rigidbody held;           // object being grabbed (left mouse held down)
     private Vector3 lastHeldPos;
@@ -119,19 +120,30 @@ public class DesktopTestController : MonoBehaviour
         if (takeOverIn > 0 && --takeOverIn == 0) TakeOverScene();
         if (kb == null || mouse == null) return;
 
-        // The mouse always stays visible and free in this mode.
-        if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
-        if (!Cursor.visible) Cursor.visible = true;
+        // Souris "jeu video" : clic dans la fenetre Game = la souris est capturee et on regarde en la bougeant.
+        // Echap = la souris est liberee (le clic droit maintenu permet encore de regarder).
+        bool locked = Cursor.lockState == CursorLockMode.Locked;
+        if (kb.escapeKey.wasPressedThisFrame && locked) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; locked = false; }
+        else if (!locked && mouse.leftButton.wasPressedThisFrame)
+        {
+            Click(mouse.position.ReadValue());   // un bouton sous le curseur marche des ce clic
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+            skipLook = 3;   // le curseur saute au centre : on ignore ce mouvement (sinon la vue part vers le sol)
+            return;   // ce clic sert juste a capturer la souris
+        }
 
         // Keep the VR cameras off (some rigs re-enable them).
         foreach (var b in disabled) if (b != null && b.enabled) b.enabled = false;
 
         if (kb.f1Key.wasPressedThisFrame) showHelp = !showHelp;
 
-        // Look: hold right mouse button.
-        if (mouse.rightButton.isPressed)
+        // Look: souris capturee, ou clic droit maintenu.
+        if (locked || mouse.rightButton.isPressed)
         {
             Vector2 d = mouse.delta.ReadValue();
+            if (skipLook > 0) { skipLook--; d = Vector2.zero; }
+            if (d.sqrMagnitude > 250f * 250f) d = Vector2.zero;   // saut du curseur, pas un vrai mouvement
             yaw += d.x * LookSensitivity;
             pitch = Mathf.Clamp(pitch - d.y * LookSensitivity, -85f, 85f);
             transform.rotation = Quaternion.Euler(pitch, yaw, 0);
@@ -152,7 +164,8 @@ public class DesktopTestController : MonoBehaviour
 
         if (mouse.leftButton.wasPressedThisFrame)
         {
-            Vector2 p = mouse.position.ReadValue();
+            // souris capturee : on vise avec le viseur au centre de l'ecran
+            Vector2 p = locked ? new Vector2(Screen.width / 2f, Screen.height / 2f) : mouse.position.ReadValue();
             if (!TryGrab(cam.ScreenPointToRay(p))) Click(p);
         }
         if (mouse.leftButton.wasReleasedThisFrame) Drop();
@@ -268,18 +281,26 @@ public class DesktopTestController : MonoBehaviour
 
     private void OnGUI()
     {
+        if (Cursor.lockState == CursorLockMode.Locked)
+        {
+            float cx = Screen.width / 2f, cy = Screen.height / 2f;
+            GUI.color = held != null ? Color.green : Color.white;
+            GUI.DrawTexture(new Rect(cx - 1, cy - 8, 2, 16), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(cx - 8, cy - 1, 16, 2), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+        }
         if (showHelp)
         {
             GUI.Box(new Rect(10, 10, 360, 124), GUIContent.none);
             GUI.Label(new Rect(18, 14, 350, 122),
                 "DESKTOP TEST MODE (no headset)\n" +
                 (seated ? "Seated: you can only look around\n" : "WASD / ZQSD: move   Shift: faster\n") +
-                "Hold right mouse: look around\n" +
+                "Click in the game: mouse look   Esc: free the mouse\n" +
                 "Left click a button: press it   F1: hide\n" +
                 "Hold left click on an object: grab it\n" +
                 "E (holding a glass): drink   Bar: B beer, C cocktail");
         }
-        if (Time.time - lastActionTime < 2f)
+        if (showHelp && Time.time - lastActionTime < 2f)
             GUI.Label(new Rect(10, Screen.height - 30, 400, 24), lastAction);
     }
 }

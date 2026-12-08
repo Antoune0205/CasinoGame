@@ -45,6 +45,9 @@ public class DesktopMode : MonoBehaviour
         return; // dans le casque (APK) : jamais de mode bureau
 #else
         if (Disabled) return;
+        // un autre mode bureau (DesktopTestController) est present dans le projet : on lui laisse la main
+        foreach (var asm in System.AppDomain.CurrentDomain.GetAssemblies())
+            if (asm.GetType("DesktopTestController") != null) return;
         var go = new GameObject("DesktopMode");
         go.AddComponent<DesktopMode>().StartCoroutine(go.GetComponent<DesktopMode>().CheckForHeadset());
 #endif
