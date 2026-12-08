@@ -28,13 +28,15 @@ public class DesktopTestController : MonoBehaviour
 
     private Camera cam;
     private float yaw, pitch;
-    private bool showHelp = false;   // F1 pour afficher l'aide
+    private bool showHelp = false;   // F1 to show the help
     private string lastAction = "";
     private float lastActionTime = -10f;
     private readonly List<Behaviour> disabled = new List<Behaviour>();
     private int skipLook;
     private bool seated;   // sitting at a game table (CasinoPlayer.Sit): no walking
-    private Rigidbody held;           // object being grabbed (left mouse held down)
+    // Object being grabbed (left mouse held down). Public so games can tell it is in the player's hand (roulette chips).
+    public static Rigidbody Held { get; private set; }
+    private Rigidbody held { get => Held; set => Held = value; }
     private Vector3 lastHeldPos;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -189,17 +191,17 @@ public class DesktopTestController : MonoBehaviour
         if (takeOverIn > 0 && --takeOverIn == 0) TakeOverScene();
         if (kb == null || mouse == null) return;
 
-        // Souris "jeu video" : clic dans la fenetre Game = la souris est capturee et on regarde en la bougeant.
-        // Echap = la souris est liberee (le clic droit maintenu permet encore de regarder).
+        // "Video game" mouse: a click in the Game window captures the mouse and moving it looks around.
+        // Esc = the mouse is released (holding right click still lets you look).
         bool locked = Cursor.lockState == CursorLockMode.Locked;
         if (kb.escapeKey.wasPressedThisFrame && locked) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; locked = false; }
         else if (!locked && mouse.leftButton.wasPressedThisFrame)
         {
-            Click(mouse.position.ReadValue());   // un bouton sous le curseur marche des ce clic
+            Click(mouse.position.ReadValue());   // a button under the cursor works from this click on
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
-            skipLook = 3;   // le curseur saute au centre : on ignore ce mouvement (sinon la vue part vers le sol)
-            return;   // ce clic sert juste a capturer la souris
+            skipLook = 3;   // the cursor jumps to the center: ignore this movement (otherwise the view turns to the floor)
+            return;   // this click only captures the mouse
         }
 
         // Keep the VR cameras off (some rigs re-enable them).
@@ -207,12 +209,12 @@ public class DesktopTestController : MonoBehaviour
 
         if (kb.f1Key.wasPressedThisFrame) showHelp = !showHelp;
 
-        // Look: souris capturee, ou clic droit maintenu.
+        // Look: mouse captured, or right click held.
         if (locked || mouse.rightButton.isPressed)
         {
             Vector2 d = mouse.delta.ReadValue();
             if (skipLook > 0) { skipLook--; d = Vector2.zero; }
-            if (d.sqrMagnitude > 250f * 250f) d = Vector2.zero;   // saut du curseur, pas un vrai mouvement
+            if (d.sqrMagnitude > 250f * 250f) d = Vector2.zero;   // cursor jump, not a real movement
             yaw += d.x * LookSensitivity;
             pitch = Mathf.Clamp(pitch - d.y * LookSensitivity, -85f, 85f);
             transform.rotation = Quaternion.Euler(pitch, yaw, 0);
@@ -233,7 +235,7 @@ public class DesktopTestController : MonoBehaviour
 
         if (mouse.leftButton.wasPressedThisFrame)
         {
-            // souris capturee : on vise avec le viseur au centre de l'ecran
+            // mouse captured: aim with the crosshair at the center of the screen
             Vector2 p = locked ? new Vector2(Screen.width / 2f, Screen.height / 2f) : mouse.position.ReadValue();
             if (!TryGrab(cam.ScreenPointToRay(p))) Click(p);
         }
@@ -255,17 +257,38 @@ public class DesktopTestController : MonoBehaviour
         return true;
     }
 
-    // Held object floats in front of the camera; with E it goes to the mouth and tilts (the bar drinks it).
+    // Held object floats in front of the camera, or just above the surface under the crosshair/cursor (to put a chip
+    // on a roulette box, a glass on the counter...); with E it goes to the mouth and tilts (the bar drinks it).
     private void Carry(bool drinking)
     {
         Vector3 flatForward = Quaternion.Euler(0, yaw, 0) * Vector3.forward;
         Vector3 target = drinking
             ? transform.position + flatForward * 0.12f - Vector3.up * 0.1f
             : transform.position + transform.forward * 0.5f - Vector3.up * 0.1f;
+        if (!drinking && SurfaceUnderAim(out Vector3 surface)) target = surface + Vector3.up * 0.03f;
         Quaternion rot = Quaternion.Euler(drinking ? -65f : 0f, yaw, 0f);
         lastHeldPos = held.position;
         held.MovePosition(Vector3.Lerp(held.position, target, Time.deltaTime * (drinking ? 4f : 12f)));
         held.MoveRotation(Quaternion.Slerp(held.rotation, rot, Time.deltaTime * (drinking ? 3f : 10f)));
+    }
+
+    // First solid surface under the crosshair (mouse captured) or the cursor, within reach, ignoring the held object.
+    private bool SurfaceUnderAim(out Vector3 point)
+    {
+        point = default;
+        var mouse = Mouse.current;
+        Vector2 aim = Cursor.lockState == CursorLockMode.Locked || mouse == null
+            ? new Vector2(Screen.width / 2f, Screen.height / 2f) : mouse.position.ReadValue();
+        var hits = Physics.RaycastAll(cam.ScreenPointToRay(aim), GrabReach, ~0, QueryTriggerInteraction.Ignore);
+        System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+        foreach (var h in hits)
+        {
+            if (h.rigidbody != null && h.rigidbody == held) continue;
+            if (h.collider.transform.IsChildOf(held.transform)) continue;
+            point = h.point;
+            return true;
+        }
+        return false;
     }
 
     // Release: the object falls (and keeps a bit of the throw speed).
@@ -282,7 +305,7 @@ public class DesktopTestController : MonoBehaviour
     {
         Ray ray = cam.ScreenPointToRay(screenPos);
 
-        // Zone cliquable au rayon (ex. case de la roulette) directement sous le curseur : comme un clic au rayon VR.
+        // Ray-clickable area (e.g. a roulette box) right under the cursor: like a VR ray click.
         if (Physics.Raycast(ray, out RaycastHit direct, 100f, ~0, QueryTriggerInteraction.Collide))
         {
             var rw = direct.collider.GetComponent<InteractableUnityEventWrapper>();

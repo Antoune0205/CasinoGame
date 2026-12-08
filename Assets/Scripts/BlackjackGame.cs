@@ -2,10 +2,10 @@ using System.Collections.Generic;
 using UnityEngine;
 using TMPro;
 
-// Blackjack jouable avec 3 boutons poke : Deal(), Hit(), Stand().
-// Regles : croupier tire jusqu'a 17, blackjack paye 3:2, egalite = mise rendue.
-// Tutoriel : s'ouvre au premier appui sur un bouton, ou quand on clique sur la table (mode desktop).
-//   Pendant le tuto : DEAL = page suivante, HIT = page precedente, STAND = passer.
+// Blackjack playable with 3 poke buttons: Deal(), Hit(), Stand().
+// Rules: the dealer draws to 17, blackjack pays 3:2, a tie = bet returned.
+// Tutorial: opens on the first button press, or when the table is clicked (desktop mode).
+//   During the tutorial: DEAL = next page, HIT = previous page, STAND = skip.
 public class BlackjackGame : MonoBehaviour
 {
     [SerializeField] private TextMeshPro display;
@@ -14,7 +14,7 @@ public class BlackjackGame : MonoBehaviour
     [SerializeField] private int bet = 20;
 
     private static readonly string[] Ranks = { "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K" };
-    private const float AreaRadius = 4f;   // objets "Blackjack" pris en compte pour le clic sur la table (m)
+    private const float AreaRadius = 4f;   // "Blackjack" objects counted for the click on the table (m)
 
     private readonly List<int> deck = new List<int>();
     private readonly List<int> player = new List<int>();
@@ -22,7 +22,7 @@ public class BlackjackGame : MonoBehaviour
     private bool inRound;
     private string message;
 
-    private int tutorialPage = -1;   // -1 = tuto ferme
+    private int tutorialPage = -1;   // -1 = tutorial closed
     private bool tutorialSeen;
     private Bounds area;
     private bool hasArea;
@@ -35,7 +35,7 @@ public class BlackjackGame : MonoBehaviour
         message = "Press DEAL (bet " + bet + ")";
         if (display != null)
         {
-            // le tuto a plus de lignes que l'affichage de jeu : le texte se reduit pour tenir sur l'ecran
+            // the tutorial has more lines than the game display: the text shrinks to fit on the screen
             display.enableAutoSizing = true;
             display.fontSizeMax = display.fontSize;
             display.fontSizeMin = display.fontSize * 0.3f;
@@ -44,7 +44,7 @@ public class BlackjackGame : MonoBehaviour
         Show(false);
     }
 
-    // ------------------------------------------------------------ boutons
+    // ------------------------------------------------------------ buttons
 
     [ContextMenu("Deal")]
     public void Deal()
@@ -84,12 +84,12 @@ public class BlackjackGame : MonoBehaviour
         Finish();
     }
 
-    // ------------------------------------------------------------ tutoriel
+    // ------------------------------------------------------------ tutorial
 
     [ContextMenu("Open tutorial")]
     public void OpenTutorial()
     {
-        if (inRound) return;   // pas en pleine partie
+        if (inRound) return;   // not in the middle of a round
         tutorialPage = 0;
         ShowTutorial();
     }
@@ -97,7 +97,7 @@ public class BlackjackGame : MonoBehaviour
     private void NextPage()
     {
         if (tutorialPage < TutorialPageCount - 1) { tutorialPage++; ShowTutorial(); }
-        else { CloseTutorial(); Deal(); }   // derniere page : DEAL lance la premiere main
+        else { CloseTutorial(); Deal(); }   // last page: DEAL starts the first hand
     }
 
     private void CloseTutorial()
@@ -145,7 +145,7 @@ public class BlackjackGame : MonoBehaviour
         display.text = body + "\n<size=65%><color=#FFD54A>" + footer + "   (" + (tutorialPage + 1) + "/" + TutorialPageCount + ")</color></size>";
     }
 
-    // Zone cliquable (mode desktop) : la table + tout ce qui s'appelle "Blackjack" autour (ecran, panneau, pupitre...).
+    // Clickable area (desktop mode): the table + everything called "Blackjack" around it (screen, panel, desk...).
     private void ComputeArea()
     {
         hasArea = false;
@@ -165,13 +165,13 @@ public class BlackjackGame : MonoBehaviour
         }
     }
 
-    // Vrai si le rayon (clic souris) touche la zone du blackjack avant maxDist.
+    // True if the ray (mouse click) hits the blackjack area before maxDist.
     public bool IsAimedBy(Ray ray, float maxDist)
     {
         return hasArea && area.IntersectRay(ray, out float d) && d <= maxDist;
     }
 
-    // ------------------------------------------------------------ partie
+    // ------------------------------------------------------------ round
 
     private void Finish()
     {
@@ -214,7 +214,7 @@ public class BlackjackGame : MonoBehaviour
 
     private int Draw() { int c = deck[deck.Count - 1]; deck.RemoveAt(deck.Count - 1); return c; }
 
-    private static string Card(int c) => Ranks[c % 13]; // la couleur ne compte pas au blackjack
+    private static string Card(int c) => Ranks[c % 13]; // the suit doesn't matter in blackjack
 
     private static string Hand(List<int> h)
     {

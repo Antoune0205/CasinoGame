@@ -4,18 +4,18 @@ using Oculus.Interaction.Locomotion;
 using UnityEngine;
 using UnityEngine.XR;
 
-// Assoit / releve le joueur a une table de jeu, en VR comme en mode test desktop.
-// VR : le rig (OVRCameraRig) est deplace pour que la tete arrive sur le siege (position ET hauteur des yeux),
-// et la teleportation est coupee tant qu'on est assis. En se relevant, le sol du rig revient au sol reel.
-// Desktop : DesktopTestController ecoute l'evenement Moved.
+// Sits / stands the player at a game table, in VR as in desktop test mode.
+// VR: the rig (OVRCameraRig) is moved so that the head lands on the seat (position AND eye height),
+// and teleportation is turned off while seated. When standing up, the rig floor goes back to the real floor.
+// Desktop: DesktopTestController listens to the Moved event.
 public static class CasinoPlayer
 {
     public static bool Seated { get; private set; }
 
-    // (pose cible, assis ?) : pour assis, la pose est celle des yeux ; debout, celle des pieds.
+    // (target pose, seated?): when seated, the pose is the eyes' pose; when standing, the feet's.
     public static event Action<Transform, bool> Moved;
 
-    // Vrai quand on joue avec le casque (un affichage XR tourne).
+    // True when playing with the headset (an XR display is running).
     public static bool InVR
     {
         get
@@ -34,7 +34,7 @@ public static class CasinoPlayer
     private static int vrFrame = -1;
     private static bool vrCache;
 
-    // Tete du joueur : l'oeil central du casque en VR, sinon la camera qui affiche l'ecran.
+    // Player's head: the headset's center eye in VR, otherwise the camera rendering the screen.
     public static Transform Head()
     {
         if (InVR)
@@ -48,8 +48,8 @@ public static class CasinoPlayer
         return best != null ? best.transform : null;
     }
 
-    // Tourne doucement un panneau vers le joueur, en restant bien droit (rotation horizontale seulement) :
-    // il ne bascule pas a chaque petit mouvement de tete en VR.
+    // Smoothly turns a panel towards the player, staying upright (horizontal rotation only):
+    // it does not tilt with every small head movement in VR.
     public static void FaceHead(Transform panel, float smooth = 6f)
     {
         var head = Head();
@@ -77,10 +77,10 @@ public static class CasinoPlayer
         Moved?.Invoke(feet, false);
     }
 
-    // VR : le deplacement passe par le FirstPersonLocomotor de Meta (Interactions Rig). Il replace le joueur
-    // sur sa propre capsule physique a chaque image : deplacer le rig "a la main" le faisait se cogner a la
-    // table / aux tabourets et tout tremblait. Assis : la tete est posee sur les yeux du siege et la physique
-    // est coupee (pas de chute, pas de glissade). Debout : les pieds au sol et la physique revient.
+    // VR: moves go through Meta's FirstPersonLocomotor (Interactions Rig). It puts the player back on its own
+    // physics capsule every frame: moving the rig "by hand" made it bump into the table / stools and everything
+    // shook. Seated: the head is placed on the seat's eyes and physics is off (no falling, no sliding).
+    // Standing: feet on the floor and physics comes back.
     private static void MoveRig(Transform target, bool seated)
     {
         if (target == null) return;
@@ -92,9 +92,9 @@ public static class CasinoPlayer
             if (seated)
             {
                 if (savedHotspot < 0f) savedHotspot = loco.ExitHotspotDistance;
-                loco.ExitHotspotDistance = 100f;   // on peut se pencher sur la table sans "tomber" du siege
+                loco.ExitHotspotDistance = 100f;   // lean over the table without "falling" off the seat
                 loco.DisableMovement();
-                // le locomotor place l'arriere de la tete (~10 cm derriere les yeux) : on compense
+                // the locomotor places the back of the head (~10 cm behind the eyes): compensate
                 Vector3 head = target.position - yaw * Vector3.forward * 0.0965f;
                 loco.HandleLocomotionEvent(new LocomotionEvent(0, new Pose(head, yaw),
                     LocomotionEvent.TranslationType.AbsoluteEyeLevel, LocomotionEvent.RotationType.Absolute));
@@ -109,7 +109,7 @@ public static class CasinoPlayer
             return;
         }
 
-        // sans locomotor (ou mode test sans casque) : on tourne puis deplace le rig pour que la tete arrive sur la cible
+        // no locomotor (or desktop test mode): turn then move the rig so that the head lands on the target
         var rig = UnityEngine.Object.FindAnyObjectByType<OVRCameraRig>();
         if (rig == null) return;
         Transform h = rig.centerEyeAnchor != null ? rig.centerEyeAnchor : rig.transform;

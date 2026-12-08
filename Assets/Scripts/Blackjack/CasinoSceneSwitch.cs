@@ -1,8 +1,8 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Change de scene quand on appuie sur un bouton (ex : PLAY du blackjack -> scene de la table assise).
-// A brancher sur le "When Select" d'un bouton poke -> CasinoSceneSwitch.Load()
+// Changes scene when a button is pressed (e.g. blackjack PLAY -> scene of the seated table).
+// Connect to the "When Select" of a poke button -> CasinoSceneSwitch.Load()
 public class CasinoSceneSwitch : MonoBehaviour
 {
     public string sceneName = "BlackjackTable";
@@ -11,6 +11,6 @@ public class CasinoSceneSwitch : MonoBehaviour
     public void Load()
     {
         if (Application.CanStreamedLevelBeLoaded(sceneName)) SceneManager.LoadScene(sceneName);
-        else Debug.LogError("[Casino] Scene '" + sceneName + "' absente des Build Settings (File > Build Profiles > Scene List).");
+        else Debug.LogError("[Casino] Scene '" + sceneName + "' is missing from the Build Settings (File > Build Profiles > Scene List).");
     }
 }

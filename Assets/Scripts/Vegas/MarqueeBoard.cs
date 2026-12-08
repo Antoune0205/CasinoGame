@@ -2,7 +2,7 @@ using System.Collections;
 using TMPro;
 using UnityEngine;
 
-// Ecran LED d'enseigne : fait defiler des messages (fondu enchaine), chacun dans sa couleur.
+// LED sign screen: scrolls messages (cross-fade), each in its own color.
 public class MarqueeBoard : MonoBehaviour
 {
     public TextMeshPro text;

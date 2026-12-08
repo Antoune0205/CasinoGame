@@ -8,28 +8,28 @@ using UnityEngine.SceneManagement;
 using Oculus.Interaction;
 using TMPro;
 
-// Menu "Casino/6" : rend les machines a sous et la table de blackjack jouables.
+// Menu "Casino/6": makes the slot machines and the blackjack table playable.
 public static class CasinoGames
 {
     private const string Chime = "Assets/ithappy/Casino_Free/Sound/Callum Donaldson - Casino Tones - Win Bonus Chimes.wav";
     private const string Ticks = "Assets/Casino/Audio/Roulette_Spin.wav";
     private const string Confetti = "Assets/ithappy/Casino_Free/VFX/FX_Prefabs/Confetti/Confetti_blast_multicolor.prefab";
 
-    [MenuItem("Casino/6 - Rendre machines et blackjack jouables", false, 6)]
+    [MenuItem("Casino/6 - Make machines and blackjack playable", false, 6)]
     public static void MakePlayable()
     {
         if (Object.FindObjectsByType<SlotMachinePlay>(FindObjectsSortMode.None).Length > 0 ||
             Object.FindObjectsByType<BlackjackGame>(FindObjectsSortMode.None).Length > 0)
         {
-            EditorUtility.DisplayDialog("Casino", "Deja fait (des machines jouables existent deja).", "OK");
+            EditorUtility.DisplayDialog("Casino", "Already done (playable machines already exist).", "OK");
             return;
         }
-        var panelMat = CasinoDecor.Mat("Noir_Brillant", new Color(0.03f, 0.03f, 0.03f), 0.2f, 0.85f);
+        var panelMat = CasinoDecor.Mat("Glossy_Black", new Color(0.03f, 0.03f, 0.03f), 0.2f, 0.85f);
         var chime = AssetDatabase.LoadAssetAtPath<AudioClip>(Chime);
         var ticks = AssetDatabase.LoadAssetAtPath<AudioClip>(Ticks);
         var fx = AssetDatabase.LoadAssetAtPath<GameObject>(Confetti);
 
-        // ------------------------------------------------ machines a sous
+        // ------------------------------------------------ slot machines
         int count = 0;
         var slots = Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
             .Where(t => t.name.StartsWith("Slot_Machine") && !t.name.Contains("_Spin") && !t.name.Contains("Fish") && PrefabUtility.IsOutermostPrefabInstanceRoot(t.gameObject))
@@ -43,24 +43,24 @@ public static class CasinoGames
             Vector3 f = m.forward; f.y = 0f; f.Normalize();
             float ext = Mathf.Abs(f.x) * b.extents.x + Mathf.Abs(f.z) * b.extents.z;
             Vector3 front = new Vector3(b.center.x, 0f, b.center.z) + f * ext;
-            Quaternion face = Quaternion.LookRotation(-f); // lisible pour un joueur face a la machine
+            Quaternion face = Quaternion.LookRotation(-f); // readable for a player facing the machine
 
-            var root = new GameObject("Jeu_" + m.name);
+            var root = new GameObject("Game_" + m.name);
             Undo.RegisterCreatedObjectUndo(root, "Slot");
             root.transform.SetParent(m, true);
 
-            // ecran au-dessus de la machine
+            // screen above the machine
             Vector3 screen = front + f * 0.05f + Vector3.up * (b.max.y + 0.25f);
             var panel = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            panel.name = "Ecran";
+            panel.name = "Screen";
             Object.DestroyImmediate(panel.GetComponent<Collider>());
             panel.transform.SetParent(root.transform, true);
             panel.transform.position = screen + f * 0.02f;
             panel.transform.rotation = face;
             panel.transform.localScale = new Vector3(0.75f, 0.32f, 0.02f);
             panel.GetComponent<MeshRenderer>().sharedMaterial = panelMat;
-            var reels = MakeText(root.transform, "Rouleaux", "7  |  7  |  7", screen + Vector3.up * 0.05f, face, 1.3f, new Color(1f, 0.85f, 0.3f), new Vector2(0.7f, 0.2f));
-            var info = MakeText(root.transform, "Infos", "Mise 10", screen - Vector3.up * 0.1f, face, 0.6f, Color.white, new Vector2(0.7f, 0.1f));
+            var reels = MakeText(root.transform, "Reels", "7  |  7  |  7", screen + Vector3.up * 0.05f, face, 1.3f, new Color(1f, 0.85f, 0.3f), new Vector2(0.7f, 0.2f));
+            var info = MakeText(root.transform, "Info", "Bet 10", screen - Vector3.up * 0.1f, face, 0.6f, Color.white, new Vector2(0.7f, 0.1f));
 
             var game = Undo.AddComponent<SlotMachinePlay>(root);
             var spin = Undo.AddComponent<AudioSource>(root);
@@ -75,8 +75,8 @@ public static class CasinoGames
             so.FindProperty("winFx").objectReferenceValue = fx;
             so.ApplyModifiedProperties();
 
-            // bouton JOUER devant la machine
-            var btn = PokeButton(root.transform, "Bouton_Jouer", front + f * 0.18f + Vector3.up * 1.0f, face * Quaternion.Euler(45f, 0f, 0f), "JOUER", game.Play);
+            // PLAY button in front of the machine
+            var btn = PokeButton(root.transform, "Play_Button", front + f * 0.18f + Vector3.up * 1.0f, face * Quaternion.Euler(45f, 0f, 0f), "PLAY", game.Play);
             if (btn != null) count++;
         }
 
@@ -85,21 +85,21 @@ public static class CasinoGames
         if (table != null)
         {
             Vector3 T = table.transform.position;
-            var bj = new GameObject("Jeu_Blackjack");
+            var bj = new GameObject("Blackjack_Game");
             Undo.RegisterCreatedObjectUndo(bj, "Blackjack");
             bj.transform.position = T;
-            var crit = GameObject.Find("Casino_Criteres");
+            var crit = GameObject.Find("Casino_Requirements");
             if (crit != null) bj.transform.SetParent(crit.transform, true);
 
-            // grand ecran derriere la table
+            // big screen behind the table
             var panel = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            panel.name = "Ecran_Blackjack";
+            panel.name = "Screen_Blackjack";
             Object.DestroyImmediate(panel.GetComponent<Collider>());
             panel.transform.SetParent(bj.transform, true);
             panel.transform.position = T + new Vector3(0f, 1.75f, 0.75f);
             panel.transform.localScale = new Vector3(1.9f, 0.8f, 0.04f);
             panel.GetComponent<MeshRenderer>().sharedMaterial = panelMat;
-            var disp = MakeText(bj.transform, "Affichage", "BLACKJACK", T + new Vector3(0f, 1.75f, 0.72f), Quaternion.identity, 1.5f, Color.white, new Vector2(1.8f, 0.75f));
+            var disp = MakeText(bj.transform, "Display", "BLACKJACK", T + new Vector3(0f, 1.75f, 0.72f), Quaternion.identity, 1.5f, Color.white, new Vector2(1.8f, 0.75f));
             disp.alignment = TextAlignmentOptions.Left;
             disp.richText = true;
 
@@ -113,23 +113,23 @@ public static class CasinoGames
             so.FindProperty("winAudio").objectReferenceValue = winA;
             so.ApplyModifiedProperties();
 
-            // pupitre avec 3 boutons, a gauche devant la table
+            // desk with 3 buttons, on the left in front of the table
             Vector3 P = T + new Vector3(-1.3f, 0f, -0.75f);
             var ped = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            ped.name = "Pupitre";
+            ped.name = "Desk";
             ped.transform.SetParent(bj.transform, true);
             ped.transform.position = P + new Vector3(0f, 0.45f, 0f);
             ped.transform.localScale = new Vector3(0.6f, 0.9f, 0.35f);
-            ped.GetComponent<MeshRenderer>().sharedMaterial = CasinoDecor.Mat("Bois_Fonce", new Color(0.22f, 0.11f, 0.05f), 0f, 0.55f);
+            ped.GetComponent<MeshRenderer>().sharedMaterial = CasinoDecor.Mat("Dark_Wood", new Color(0.22f, 0.11f, 0.05f), 0f, 0.55f);
             Quaternion tilt = Quaternion.Euler(45f, 0f, 0f);
-            PokeButton(bj.transform, "Bouton_Distribuer_BJ", P + new Vector3(-0.19f, 0.97f, 0f), tilt, "DISTRIBUER", game.Deal);
-            PokeButton(bj.transform, "Bouton_Carte", P + new Vector3(0f, 0.97f, 0f), tilt, "CARTE", game.Hit);
-            PokeButton(bj.transform, "Bouton_Rester", P + new Vector3(0.19f, 0.97f, 0f), tilt, "RESTER", game.Stand);
+            PokeButton(bj.transform, "Deal_Button_BJ", P + new Vector3(-0.19f, 0.97f, 0f), tilt, "DEAL", game.Deal);
+            PokeButton(bj.transform, "Card_Button", P + new Vector3(0f, 0.97f, 0f), tilt, "CARD", game.Hit);
+            PokeButton(bj.transform, "Stand_Button", P + new Vector3(0.19f, 0.97f, 0f), tilt, "STAND", game.Stand);
         }
-        else Debug.LogWarning("[Casino] Table_Blackjack introuvable : blackjack non installe.");
+        else Debug.LogWarning("[Casino] Table_Blackjack not found: blackjack not installed.");
 
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
-        Debug.Log("[Casino] " + count + " machines a sous jouables + blackjack jouable. Fais Ctrl+S.");
+        Debug.Log("[Casino] " + count + " playable slot machines + playable blackjack. Press Ctrl+S.");
     }
 
     internal static TextMeshPro MakeText(Transform parent, string name, string text, Vector3 pos, Quaternion rot, float size, Color color, Vector2 rect)
@@ -166,14 +166,14 @@ public static class CasinoGames
             .Select(AssetDatabase.GUIDToAssetPath)
             .FirstOrDefault(p => p.EndsWith("/OculusInteractionSamplePokeButton.prefab"));
         var prefab = path != null ? AssetDatabase.LoadAssetAtPath<GameObject>(path) : null;
-        if (prefab == null) { Debug.LogError("[Casino] Prefab de bouton poke introuvable."); return null; }
+        if (prefab == null) { Debug.LogError("[Casino] Poke button prefab not found."); return null; }
         var btn = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
         btn.name = name;
         btn.transform.position = pos;
         btn.transform.rotation = rot;
         foreach (var t in btn.GetComponentsInChildren<TMP_Text>(true)) t.text = label;
         var poke = btn.GetComponentInChildren<PokeInteractable>(true);
-        if (poke == null) { Debug.LogError("[Casino] Pas de PokeInteractable dans " + name); return btn; }
+        if (poke == null) { Debug.LogError("[Casino] No PokeInteractable in " + name); return btn; }
         var wrapper = Undo.AddComponent<InteractableUnityEventWrapper>(btn);
         wrapper.InjectAllInteractableUnityEventWrapper(poke);
         UnityEventTools.AddPersistentListener(wrapper.WhenSelect, action);

@@ -4,60 +4,60 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 
-// Table de blackjack avec croupier, installee dans le casino (menu Casino/7).
-//  - PLAY : le joueur s'assoit (CasinoPlayer.Sit). LEAVE : il se releve devant la table.
-//  - Une rangee de boutons poke dont le role change selon le moment (PLAY / BET / +25 / HIT ...).
-//  - BET : on empile des jetons sur le cercle (+5, +25, +100, ALL IN), seulement ce qu'on peut payer.
-//  - Tutoriel guide au premier PLAY : un cadre jaune entoure le seul bouton a presser.
-// Regles : 2 jeux, le croupier tire jusqu'a 16 et reste a 17, blackjack paye 3:2, egalite = mise rendue.
+// Blackjack table with a dealer, set up in the casino (menu Casino/7).
+//  - PLAY: the player sits down (CasinoPlayer.Sit). LEAVE: they stand up in front of the table.
+//  - A row of poke buttons whose role changes with the moment (PLAY / BET / +25 / HIT ...).
+//  - BET: chips are stacked on the circle (+5, +25, +100, ALL IN), only what can be paid.
+//  - Guided tutorial on the first PLAY: a yellow frame surrounds the only button to press.
+// Rules: 2 decks, the dealer draws to 16 and stands on 17, blackjack pays 3:2, a tie = bet returned.
 public class BlackjackTableGame : MonoBehaviour
 {
-    [Header("Croupier et cartes")]
+    [Header("Dealer and cards")]
     public BlackjackDealer dealer;
     public Material cardMaterial;
-    [Tooltip("Sortie du sabot : la carte en sort face cachee, orientee comme ce point.")]
+    [Tooltip("Shoe exit: the card comes out face down, oriented like this point.")]
     public Transform shoeExit;
-    [Tooltip("Devant le croupier : la main gauche y passe la carte a la main droite.")]
+    [Tooltip("In front of the dealer: the left hand passes the card to the right hand here.")]
     public Transform handoff;
-    [Tooltip("Premiere carte du joueur / du croupier (orientation = sens de lecture des cartes).")]
+    [Tooltip("First card of the player / of the dealer (orientation = reading direction of the cards).")]
     public Transform playerSpot, dealerSpot;
     public Transform discard;
 
-    [Header("Jetons")]
+    [Header("Chips")]
     public Transform betCircle;
     public Transform playerChips;
     public Transform chipTray;
-    [Tooltip("Materiaux des jetons de 5, 10, 25 et 100.")]
+    [Tooltip("Materials of the 5, 10, 25 and 100 chips.")]
     public Material[] chipMaterials = new Material[4];
 
-    [Header("Joueur")]
-    [Tooltip("Position et direction des yeux une fois assis.")]
+    [Header("Player")]
+    [Tooltip("Position and direction of the eyes once seated.")]
     public Transform seatEyes;
-    [Tooltip("Ou le joueur se retrouve debout apres LEAVE (pieds au sol, tourne vers la table).")]
+    [Tooltip("Where the player ends up standing after LEAVE (feet on the floor, facing the table).")]
     public Transform standSpot;
 
-    [Header("Boutons (roles changeants)")]
+    [Header("Buttons (changing roles)")]
     public GameObject[] slots;
     public float slotSpacing = 0.145f;
 
-    [Header("Affichage")]
+    [Header("Display")]
     public TextMeshPro screen;
     public TextMeshPro screenMirror;
     public TextMeshPro playerTotal, dealerTotal;
-    [Tooltip("Materiau jaune lumineux du cadre de tutoriel.")]
+    [Tooltip("Glowing yellow material of the tutorial frame.")]
     public Material highlightMaterial;
 
-    [Header("Sons")]
+    [Header("Sounds")]
     public AudioSource sfx;
     public AudioClip winClip;
 
-    // ================================================================ etat
+    // ================================================================ state
 
     private enum Phase { Idle, Betting, Picking, Busy, PlayerTurn }
     private Phase phase = Phase.Idle;
 
     private readonly List<int> shoe = new List<int>();
-    private readonly Queue<int> forced = new Queue<int>();   // cartes imposees (main du tutoriel)
+    private readonly Queue<int> forced = new Queue<int>();   // forced cards (tutorial hand)
     private readonly List<PlayingCard> playerCards = new List<PlayingCard>();
     private readonly List<PlayingCard> dealerCards = new List<PlayingCard>();
     private PlayingCard holeCard;
@@ -74,7 +74,7 @@ public class BlackjackTableGame : MonoBehaviour
     private AudioClip cardClip, chipClip;
     private static readonly int[] ChipValues = { 100, 25, 10, 5 };
 
-    // ================================================================ tutoriel guide
+    // ================================================================ guided tutorial
 
     private class Step
     {
@@ -83,7 +83,7 @@ public class BlackjackTableGame : MonoBehaviour
         { this.text = text; this.action = action; this.waitFor = waitFor; this.highlight = highlight; }
     }
 
-    private static bool tutorialDone;   // une fois par session de jeu
+    private static bool tutorialDone;   // once per game session
     private List<Step> steps;
     private int stepIndex = -1;
     private bool waiting;
@@ -136,6 +136,23 @@ public class BlackjackTableGame : MonoBehaviour
         if (InTutorial && waiting && CurrentStep.waitFor == ev) NextStep();
     }
 
+    // SKIP: stops the tutorial where it is. A hand already dealt is played normally (with random cards from now on).
+    private void SkipTutorial()
+    {
+        stepIndex = -1;
+        waiting = false;
+        tutorialDone = true;
+        forced.Clear();
+        if (phase == Phase.PlayerTurn) message = "Tutorial skipped. Finish this hand: HIT or STAND.";
+        else if (phase == Phase.Picking) message = "Tutorial skipped. Add chips, then OK.";
+        else
+        {
+            phase = Phase.Betting;
+            message = bet > 0 ? "Tutorial skipped. Bet " + bet + ". Press DEAL to play." : "Tutorial skipped. Press BET to choose your chips.";
+        }
+        RefreshUI();
+    }
+
     // ================================================================ cycle de vie
 
     private void Start()
@@ -166,14 +183,14 @@ public class BlackjackTableGame : MonoBehaviour
 
     private void LateUpdate()
     {
-        // les totaux se tournent doucement vers le joueur (en restant droits)
+        // the totals turn smoothly towards the player (staying upright)
         foreach (var t in new[] { playerTotal, dealerTotal })
             if (t != null) CasinoPlayer.FaceHead(BadgeOf(t));
     }
 
-    // ================================================================ boutons
+    // ================================================================ buttons
 
-    // Un methode par emplacement : le role de chaque bouton change selon la phase.
+    // One method per slot: the role of each button changes with the phase.
     public void Slot0() => Press(0);
     public void Slot1() => Press(1);
     public void Slot2() => Press(2);
@@ -185,7 +202,8 @@ public class BlackjackTableGame : MonoBehaviour
     {
         if (slotAction == null || i >= slotAction.Length || string.IsNullOrEmpty(slotAction[i])) return;
         string a = slotAction[i];
-        if (InTutorial && (waiting || a != CurrentStep.action)) return;   // seul le bouton encadre repond
+        if (a == "SKIP") { if (InTutorial && !waiting) SkipTutorial(); return; }
+        if (InTutorial && (waiting || a != CurrentStep.action)) return;   // only the framed button responds
         Do(a);
         if (InTutorial && !waiting && a == CurrentStep.action)
         {
@@ -228,7 +246,7 @@ public class BlackjackTableGame : MonoBehaviour
                 EnterBetting(bet > 0 ? "Bet " + bet + ". Press DEAL to play." : "No bet yet. Press BET.");
                 break;
             case "DEAL":
-                if (InTutorial) { forced.Clear(); foreach (int c in new[] { 6, 48, 17, 32, 46 }) forced.Enqueue(c); }   // 7, 10 | 5, 7 cachee | 8
+                if (InTutorial) { forced.Clear(); foreach (int c in new[] { 6, 48, 17, 32, 46 }) forced.Enqueue(c); }   // 7, 10 | 5, 7 hidden | 8
                 StartCoroutine(Round());
                 break;
             case "HIT": StartCoroutine(HitRoutine()); break;
@@ -237,7 +255,7 @@ public class BlackjackTableGame : MonoBehaviour
         }
     }
 
-    // ================================================================ mise
+    // ================================================================ bet
 
     private void AddBet(int v)
     {
@@ -271,7 +289,7 @@ public class BlackjackTableGame : MonoBehaviour
         yield return Tween(0.15f, e => t.position = end + Vector3.up * (0.04f * (1f - e)));
     }
 
-    // ================================================================ une main
+    // ================================================================ a hand
 
     private IEnumerator Round()
     {
@@ -294,7 +312,7 @@ public class BlackjackTableGame : MonoBehaviour
         yield return DealCard(true, true);
         yield return DealCard(false, true);
         yield return DealCard(true, true);
-        yield return DealCard(false, false);   // carte cachee
+        yield return DealCard(false, false);   // hidden card
         yield return dealer.Rest(true, 0.3f);
 
         int p = Total(playerCards);
@@ -320,7 +338,7 @@ public class BlackjackTableGame : MonoBehaviour
         yield return DealCard(true, true);
         yield return dealer.Rest(true, 0.3f);
         int p = Total(playerCards);
-        if (p > 21) { yield return Resolve(); yield break; }   // bust : le croupier ramasse sans jouer
+        if (p > 21) { yield return Resolve(); yield break; }   // bust: the dealer collects without playing
         if (p == 21) { yield return DealerTurn(); yield break; }
         phase = Phase.PlayerTurn;
         message = "You have " + p + ". HIT or STAND?";
@@ -349,7 +367,7 @@ public class BlackjackTableGame : MonoBehaviour
         int p = Total(playerCards), d = Total(dealerCards);
         bool playerBj = p == 21 && playerCards.Count == 2;
         bool dealerBj = d == 21 && dealerCards.Count == 2;
-        int payout;   // ce que le joueur recupere (mise comprise)
+        int payout;   // what the player gets back (bet included)
 
         if (p > 21) { payout = 0; message = "Bust! You lose " + bet + "."; }
         else if (playerBj && !dealerBj) { payout = bet + bet * 3 / 2; message = "BLACKJACK! You win " + (bet * 3 / 2) + "!"; }
@@ -364,7 +382,7 @@ public class BlackjackTableGame : MonoBehaviour
         if (payout > bet)
         {
             if (winClip != null && sfx != null) sfx.PlayOneShot(winClip, 0.7f);
-            var win = MakeStack(payout - bet, chipTray.position);   // le croupier pose le gain a cote de la mise
+            var win = MakeStack(payout - bet, chipTray.position);   // the dealer puts the winnings next to the bet
             Click();
             yield return CarryWithHand(win.transform, betCircle.position + betCircle.right * 0.05f, 0.55f);
             yield return new WaitForSeconds(0.6f);
@@ -381,7 +399,7 @@ public class BlackjackTableGame : MonoBehaviour
         else
         {
             yield return new WaitForSeconds(0.8f);
-            yield return CarryWithHand(betStack.transform, chipTray.position, 0.6f, true);   // le croupier ramasse la mise
+            yield return CarryWithHand(betStack.transform, chipTray.position, 0.6f, true);   // the dealer collects the bet
             Click();
         }
         betStack = null;
@@ -395,14 +413,14 @@ public class BlackjackTableGame : MonoBehaviour
         if (CasinoBank.Credits < 5) { CasinoBank.Win(500); result += " The house offers you 500 credits."; }
         int keep = Mathf.Min(bet, CasinoBank.Credits / 5 * 5);
         bet = 0;
-        if (keep > 0) SetBet(keep);   // on garde la meme mise pour la main suivante
+        if (keep > 0) SetBet(keep);   // keep the same bet for the next hand
         EnterBetting(result + (keep > 0 ? " Same bet? Press DEAL." : " Press BET."));
         Raise("resolved");
     }
 
-    // ================================================================ gestes du croupier
+    // ================================================================ dealer gestures
 
-    // Une carte : la main gauche la tire du sabot, la main droite la prend et la pose (ou la glisse) a sa place.
+    // One card: the left hand draws it from the shoe, the right hand takes it and puts it down (or slides it) in its place.
     private IEnumerator DealCard(bool toPlayer, bool faceUp)
     {
         var hand = toPlayer ? playerCards : dealerCards;
@@ -416,18 +434,18 @@ public class BlackjackTableGame : MonoBehaviour
         hand.Add(card);
         if (!faceUp) holeCard = card;
 
-        // 1. les deux mains se placent
+        // 1. both hands get into place
         dealer.LookAt(shoeExit.position);
         var r = StartCoroutine(dealer.MoveHand(true, handoff.position + Vector3.up * 0.03f, 0.3f));
         yield return dealer.MoveHand(false, shoeExit.position + Vector3.up * 0.03f, 0.25f);
         yield return r;
 
-        // 2. la main gauche fait glisser la carte hors du sabot jusqu'a la main droite
+        // 2. the left hand slides the card out of the shoe to the right hand
         PlaySound(cardClip, card.transform.position, 0.5f);
         yield return MoveCard(card.transform, handoff.position, down, 0.28f, 0.01f, false);
         StartCoroutine(dealer.Rest(false, 0.35f));
 
-        // 3. la main droite emmene la carte aussi loin que son bras le permet, en la retournant si besoin
+        // 3. the right hand carries the card as far as its arm allows, turning it over if needed
         dealer.LookAt(target);
         Vector3 carry = dealer.Reachable(target + Vector3.up * 0.01f, true);
         Quaternion final = spot.rotation * (faceUp ? Quaternion.identity : Quaternion.Euler(0f, 0f, 180f));
@@ -440,13 +458,13 @@ public class BlackjackTableGame : MonoBehaviour
             dealer.SetRight(p + Vector3.up * 0.025f);
         });
 
-        // 4. lachee : la carte glisse sur le feutre jusqu'a sa place
+        // 4. released: the card slides on the felt to its place
         PlaySound(cardClip, card.transform.position, 0.8f);
         Vector3 from = card.transform.position;
         float dist = Vector3.Distance(from, target);
         yield return Tween(Mathf.Clamp(dist * 1.4f, 0.08f, 0.3f), e =>
         {
-            float s = 1f - (1f - e) * (1f - e);   // decelere
+            float s = 1f - (1f - e) * (1f - e);   // decelerates
             card.transform.SetPositionAndRotation(Vector3.Lerp(from, target, s), final);
         });
         card.transform.SetPositionAndRotation(target, final);
@@ -477,7 +495,7 @@ public class BlackjackTableGame : MonoBehaviour
         yield return new WaitForSeconds(0.25f);
     }
 
-    // Le croupier ramasse les cartes du joueur puis les siennes et les met dans la defausse.
+    // The dealer collects the player's cards then their own and puts them in the discard tray.
     private IEnumerator CollectCards()
     {
         foreach (var hand in new[] { playerCards, dealerCards })
@@ -513,7 +531,7 @@ public class BlackjackTableGame : MonoBehaviour
         yield return dealer.Rest(true, 0.3f);
     }
 
-    // Le croupier prend un objet (aussi loin que possible), le rapproche et le pose a "to".
+    // The dealer takes an object (as far as possible), brings it closer and puts it at "to".
     private IEnumerator CarryWithHand(Transform obj, Vector3 to, float duration, bool destroyAtEnd = false)
     {
         Vector3 objPos = obj.position;
@@ -535,7 +553,7 @@ public class BlackjackTableGame : MonoBehaviour
         if (destroyAtEnd) Destroy(obj.gameObject);
     }
 
-    // ================================================================ petits outils d'animation
+    // ================================================================ small animation tools
 
     private static IEnumerator Tween(float duration, Action<float> step)
     {
@@ -566,11 +584,11 @@ public class BlackjackTableGame : MonoBehaviour
         if (destroyAtEnd && obj != null) Destroy(obj.gameObject);
     }
 
-    // ================================================================ jetons
+    // ================================================================ chips
 
     private GameObject MakeStack(int amount, Vector3 pos)
     {
-        var root = new GameObject("Jetons_" + amount);
+        var root = new GameObject("Chips_" + amount);
         root.transform.SetParent(transform, false);
         root.transform.position = pos;
         int n = 0;
@@ -581,13 +599,13 @@ public class BlackjackTableGame : MonoBehaviour
                 amount -= ChipValues[v];
                 var chip = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 Destroy(chip.GetComponent<Collider>());
-                chip.name = "Jeton_" + ChipValues[v];
+                chip.name = "Chip_" + ChipValues[v];
                 chip.transform.SetParent(root.transform, false);
                 chip.transform.localScale = new Vector3(0.039f, 0.0017f, 0.039f);
-                // legere irregularite : une vraie pile n'est jamais parfaitement droite
+                // slight irregularity: a real stack is never perfectly straight
                 chip.transform.localPosition = new Vector3(UnityEngine.Random.Range(-0.0012f, 0.0012f), 0.0017f + n * 0.0035f, UnityEngine.Random.Range(-0.0012f, 0.0012f));
                 chip.transform.localRotation = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f);
-                var mat = chipMaterials != null && chipMaterials.Length > 3 ? chipMaterials[3 - v] : null;   // 100 noir, 25 vert, 10 bleu, 5 rouge
+                var mat = chipMaterials != null && chipMaterials.Length > 3 ? chipMaterials[3 - v] : null;   // 100 black, 25 green, 10 blue, 5 red
                 if (mat != null) chip.GetComponent<MeshRenderer>().sharedMaterial = mat;
                 n++;
             }
@@ -595,7 +613,7 @@ public class BlackjackTableGame : MonoBehaviour
         return root;
     }
 
-    // ================================================================ cartes et scores
+    // ================================================================ cards and scores
 
     private void Shuffle()
     {
@@ -647,9 +665,9 @@ public class BlackjackTableGame : MonoBehaviour
         RefreshScreen();
     }
 
-    // le texte du total est pose sur un petit panneau "Badge_..." (fond sombre) qui se tourne vers le joueur
+    // the total's text sits on a small "..._Badge" panel (dark background) that turns towards the player
     private static Transform BadgeOf(TextMeshPro t) =>
-        t.transform.parent != null && t.transform.parent.name.StartsWith("Badge") ? t.transform.parent : t.transform;
+        t.transform.parent != null && t.transform.parent.name.EndsWith("Badge") ? t.transform.parent : t.transform;
 
     private static void SetBadge(TextMeshPro t, string text)
     {
@@ -658,7 +676,7 @@ public class BlackjackTableGame : MonoBehaviour
         BadgeOf(t).gameObject.SetActive(!string.IsNullOrEmpty(text));
     }
 
-    // ================================================================ affichage et boutons
+    // ================================================================ display and buttons
 
     private void EnterBetting(string msg)
     {
@@ -679,7 +697,7 @@ public class BlackjackTableGame : MonoBehaviour
     private List<string> VisibleActions()
     {
         var list = new List<string>();
-        if (InTutorial) { if (!waiting) list.Add(CurrentStep.action); return list; }
+        if (InTutorial) { if (!waiting) { list.Add(CurrentStep.action); list.Add("SKIP"); } return list; }
         int c = CasinoBank.Credits;
         switch (phase)
         {
@@ -703,7 +721,7 @@ public class BlackjackTableGame : MonoBehaviour
 
     private void RefreshUI()
     {
-        if (slotAction == null) return;   // pas encore demarre
+        if (slotAction == null) return;   // not started yet
         var actions = VisibleActions();
         int n = Mathf.Min(actions.Count, slots.Length);
         for (int i = 0; i < slots.Length; i++)
@@ -718,7 +736,7 @@ public class BlackjackTableGame : MonoBehaviour
             slots[i].transform.localPosition = new Vector3((i - (n - 1) / 2f) * slotSpacing, lp.y, lp.z);
         }
 
-        // cadre jaune du tutoriel
+        // yellow tutorial frame
         frameOn = false;
         if (InTutorial && !waiting)
         {
@@ -726,7 +744,8 @@ public class BlackjackTableGame : MonoBehaviour
             if (CurrentStep.highlight == "cards") { foreach (var c in playerCards) targets.Add(c.GetComponent<Renderer>()); }
             for (int i = 0; i < n; i++)
                 if (slotAction[i] == CurrentStep.action && CurrentStep.action != "NEXT") targets.AddRange(slots[i].GetComponentsInChildren<Renderer>());
-            if (targets.Count == 0) for (int i = 0; i < n; i++) targets.AddRange(slots[i].GetComponentsInChildren<Renderer>());   // NEXT
+            if (targets.Count == 0)   // NEXT: frame the NEXT button (not SKIP)
+                for (int i = 0; i < n; i++) if (slotAction[i] == "NEXT") targets.AddRange(slots[i].GetComponentsInChildren<Renderer>());
             frameOn = ShowFrame(targets);
         }
         frame.gameObject.SetActive(frameOn);
@@ -740,7 +759,7 @@ public class BlackjackTableGame : MonoBehaviour
         if (InTutorial)
         {
             text = "<color=#FFD54A><size=70%>TUTORIAL  " + (stepIndex + 1) + " / " + steps.Count + "</size></color>\n" + CurrentStep.text;
-            if (!waiting) text += "\n<size=70%><color=#FFD54A>>> Press the highlighted button</color></size>";
+            if (!waiting) text += "\n<size=70%><color=#FFD54A>>> Press the highlighted button</color>   (SKIP to skip the tutorial)</size>";
             if (playerCards.Count > 0) text += "\n<size=70%>YOU " + PlayerText() + "     DEALER " + DealerText() + "</size>";
         }
         else if (phase == Phase.Idle)
@@ -755,14 +774,14 @@ public class BlackjackTableGame : MonoBehaviour
         if (screenMirror != null) screenMirror.text = text;
     }
 
-    // ---------------------------------------------------------------- cadre jaune
+    // ---------------------------------------------------------------- yellow frame
 
     private void BuildFrame()
     {
-        frame = new GameObject("Cadre_Tutoriel").transform;
+        frame = new GameObject("Tutorial_Frame").transform;
         frame.SetParent(transform, false);
-        for (int i = 0; i < 4; i++) Bar(frame, "Bord_" + i);
-        arrow = Bar(transform, "Fleche_Tutoriel").transform;
+        for (int i = 0; i < 4; i++) Bar(frame, "Rim_" + i);
+        arrow = Bar(transform, "Tutorial_Arrow").transform;
         arrow.localScale = Vector3.one * 0.03f;
         frame.gameObject.SetActive(false);
         arrow.gameObject.SetActive(false);
@@ -780,7 +799,7 @@ public class BlackjackTableGame : MonoBehaviour
         return go;
     }
 
-    // Cadre a plat (dans le repere de la table) autour des objets donnes.
+    // Flat frame (in the table's space) around the given objects.
     private bool ShowFrame(List<Renderer> rends)
     {
         bool any = false;
@@ -811,7 +830,7 @@ public class BlackjackTableGame : MonoBehaviour
 
     private static void Place(Transform t, Vector3 p, Vector3 s) { t.localPosition = p; t.localScale = s; }
 
-    // ================================================================ sons (generes, pas de fichier audio necessaire)
+    // ================================================================ sounds (generated, no audio file needed)
 
     private void Click() { if (betCircle != null) PlaySound(chipClip, betCircle.position, 0.8f); }
 
@@ -823,7 +842,7 @@ public class BlackjackTableGame : MonoBehaviour
         sfx.PlayOneShot(clip, volume);
     }
 
-    // "frrt" d'une carte qui glisse sur le feutre : bruit filtre avec une attaque rapide
+    // "frrt" of a card sliding on the felt: filtered noise with a fast attack
     private static AudioClip MakeCardSound()
     {
         const int rate = 44100; int n = rate / 8;
@@ -834,17 +853,17 @@ public class BlackjackTableGame : MonoBehaviour
         {
             float t = (float)i / n;
             float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
-            lp += 0.35f * (noise - lp);              // passe-bas
-            float hp = lp - prev; prev = lp;          // passe-haut : enleve le grave
+            lp += 0.35f * (noise - lp);              // low-pass
+            float hp = lp - prev; prev = lp;          // high-pass: removes the bass
             float env = Mathf.Min(1f, t * 40f) * Mathf.Pow(1f - t, 3f);
             data[i] = hp * env * 2.2f;
         }
-        var clip = AudioClip.Create("Carte", n, 1, rate, false);
+        var clip = AudioClip.Create("Card", n, 1, rate, false);
         clip.SetData(data, 0);
         return clip;
     }
 
-    // "clic" de jetons en ceramique : quelques impacts courts et resonants
+    // "click" of ceramic chips: a few short, ringing impacts
     private static AudioClip MakeChipSound()
     {
         const int rate = 44100; int n = rate / 4;
@@ -862,7 +881,7 @@ public class BlackjackTableGame : MonoBehaviour
                 data[start + i] += s * Mathf.Exp(-t * 90f) * 0.5f;
             }
         }
-        var clip = AudioClip.Create("Jetons", n, 1, rate, false);
+        var clip = AudioClip.Create("Chips", n, 1, rate, false);
         clip.SetData(data, 0);
         return clip;
     }

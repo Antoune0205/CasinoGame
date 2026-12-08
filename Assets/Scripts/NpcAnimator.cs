@@ -1,9 +1,9 @@
 // =====================================================================================
-//  NpcAnimator.cs  -  Anime un personnage du pack (humanoide) sans Animator Controller.
-//  - idleClips : animations de repos, il en change de temps en temps (fondu).
-//  - waypoints (optionnel, 2 points ou plus) : il marche de point en point avec walkClip
-//    et fait une pause entre chaque.
-//  Rempli automatiquement par le menu Casino > 10.
+//  NpcAnimator.cs  -  Animates a character from the pack (humanoid) without an Animator Controller.
+//  - idleClips: idle animations, it switches between them from time to time (cross-fade).
+//  - waypoints (optional, 2 points or more): it walks from point to point with walkClip
+//    and pauses between each.
+//  Filled in automatically by the menu Casino > 10.
 // =====================================================================================
 
 using System.Collections;
@@ -21,10 +21,10 @@ public class NpcAnimator : MonoBehaviour
     public Vector2 idleSwitchRange = new Vector2(4f, 9f);
     public float idleSpeed = 1f;
 
-    [Header("Variete")]
-    public bool randomizeSkin = true;   // couleurs de vetements / cheveux / peau differentes
-    public int skinSeed;                // meme graine = meme tenue a chaque lancement
-    public bool lookAtPlayer = true;    // tourne la tete vers le joueur quand il passe a cote
+    [Header("Variety")]
+    public bool randomizeSkin = true;   // different clothes / hair / skin colors
+    public int skinSeed;                // same seed = same outfit at every launch
+    public bool lookAtPlayer = true;    // turns the head towards the player when they walk by
 
     private Animator anim;
     private PlayableGraph graph;
@@ -55,7 +55,7 @@ public class NpcAnimator : MonoBehaviour
         if (anim != null && anim.isHuman) headBone = anim.GetBoneTransform(HumanBodyBones.Head);
         baseRotation = transform.rotation;
         int idleCount = idleClips != null ? idleClips.Length : 0;
-        if (anim == null || (idleCount == 0 && walkClip == null)) return;   // anime par un autre systeme (ex. joueur assis a une machine)
+        if (anim == null || (idleCount == 0 && walkClip == null)) return;   // animated by another system (e.g. a player seated at a machine)
         anim.applyRootMotion = false;
 
         graph = PlayableGraph.Create(name);
@@ -65,7 +65,7 @@ public class NpcAnimator : MonoBehaviour
         for (int i = 0; i < idleCount; i++)
         {
             var p = AnimationClipPlayable.Create(graph, idleClips[i]);
-            p.SetTime(Random.Range(0f, idleClips[i].length));   // tout le monde ne bouge pas en meme temps
+            p.SetTime(Random.Range(0f, idleClips[i].length));   // not everyone moves at the same time
             p.SetSpeed(idleSpeed * Random.Range(0.9f, 1.1f));
             graph.Connect(p, 0, mixer, i);
         }
@@ -94,7 +94,7 @@ public class NpcAnimator : MonoBehaviour
     private void Update()
     {
         if (!mixer.IsValid()) return;
-        // au repos : petits changements d'orientation, comme quelqu'un qui regarde ailleurs
+        // when idle: small changes of direction, like someone looking elsewhere
         if ((waypoints == null || waypoints.Length < 2) && current != walkIndex)
         {
             turnTimer -= Time.deltaTime;
@@ -114,7 +114,7 @@ public class NpcAnimator : MonoBehaviour
 
     private Quaternion targetTurn = Quaternion.identity;
 
-    // la tete suit le joueur quand il est proche et devant
+    // the head follows the player when they are close and in front
     private void LateUpdate()
     {
         if (!lookAtPlayer || headBone == null) return;
@@ -138,7 +138,7 @@ public class NpcAnimator : MonoBehaviour
         headBone.rotation = Quaternion.Slerp(Quaternion.identity, q, lookWeight * 0.85f) * headBone.rotation;
     }
 
-    // tenue aleatoire (mais stable grace a la graine)
+    // random outfit (but stable thanks to the seed)
     private void ApplySkin()
     {
         skinApplied = true;
@@ -157,7 +157,7 @@ public class NpcAnimator : MonoBehaviour
             if (n.Contains("Hairstyle") || n.Contains("Mustache")) c = hair;
             else if (n.Contains("Body") || n.Contains("Face")) c = skin;
             else if (n.Contains("Pants") || n.Contains("Skirt") || n.Contains("Shorts") || n.Contains("Shoes")) c = clothesB;
-            else c = clothesA;   // veste, chemise, chapeau...
+            else c = clothesA;   // jacket, shirt, hat...
             for (int i = 0; i < r.sharedMaterials.Length; i++)
             {
                 r.GetPropertyBlock(block, i);

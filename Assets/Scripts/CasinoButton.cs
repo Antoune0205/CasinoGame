@@ -1,27 +1,27 @@
 using UnityEngine;
 using UnityEngine.Events;
 
-// Bouton "poke" du casino.
-// A brancher sur l'evenement "When Select" d'un InteractableUnityEventWrapper -> CasinoButton.Press()
+// Casino "poke" button.
+// Connect to the "When Select" event of an InteractableUnityEventWrapper -> CasinoButton.Press()
 public class CasinoButton : MonoBehaviour
 {
-    [Header("Son (spatial)")]
-    [SerializeField] private AudioSource audioSource;   // AudioSource 3D place sur le bouton
-    [SerializeField] private AudioClip pressClip;       // son joue a l'appui (optionnel)
+    [Header("Sound (spatial)")]
+    [SerializeField] private AudioSource audioSource;   // 3D AudioSource placed on the button
+    [SerializeField] private AudioClip pressClip;       // sound played on press (optional)
 
-    [Header("Objet a faire apparaitre (optionnel)")]
-    [SerializeField] private GameObject prefabToSpawn;  // ex : un jeton
-    [SerializeField] private Transform spawnPoint;      // ou le faire apparaitre
+    [Header("Object to spawn (optional)")]
+    [SerializeField] private GameObject prefabToSpawn;  // e.g. a chip
+    [SerializeField] private Transform spawnPoint;      // where to spawn it
 
-    [Header("Effet visuel (optionnel)")]
+    [Header("Visual effect (optional)")]
     [SerializeField] private GameObject fxPrefab;       // ex : confettis
     [SerializeField] private float fxLifetime = 4f;
 
-    [Header("Reglages")]
-    [SerializeField] private float cooldown = 0.5f;     // evite les doubles appuis
+    [Header("Settings")]
+    [SerializeField] private float cooldown = 0.5f;     // avoids double presses
 
-    [Header("Autres actions")]
-    public UnityEvent onPressed;                        // pour brancher d'autres choses dans l'Inspector
+    [Header("Other actions")]
+    public UnityEvent onPressed;                        // to connect other things in the Inspector
 
     private float lastPressTime = -10f;
 

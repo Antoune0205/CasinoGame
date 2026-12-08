@@ -2,23 +2,26 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using Oculus.Interaction;
 using TMPro;
 using UnityEngine;
 
-// Table de roulette avec croupier, installee dans le casino (menu Casino/10). Meme principe que le blackjack :
-//  - PLAY : le joueur s'assoit (CasinoPlayer.Sit). LEAVE : il se releve devant la table.
-//  - BET (ou REBET) : la vue passe au-dessus du tapis ; on clique (rayon / clic souris) la case exacte,
-//    puis on choisit le montant avec les boutons de jetons. Plusieurs mises possibles, jamais plus que ses credits.
-//  - SPIN : la vue passe au-dessus de la roue pour suivre la bille, puis revient a la place du joueur.
-//  - Le croupier lance la roue et la bille, pose la "dolly" sur le numero gagnant, ramasse et paye.
-//  - Tutoriel guide au premier PLAY : un cadre jaune entoure le seul bouton (ou la seule case) a presser.
-// Roulette europeenne (un seul 0) : chances simples 1:1, douzaine 2:1, numero plein 35:1.
+// Roulette table with a dealer, set up in the casino (menu Casino/10). Same idea as the blackjack:
+//  - PLAY: the player sits down (CasinoPlayer.Sit). LEAVE: they stand up in front of the table.
+//  - Physical chips: the player's chips (CasinoBank) are stacked in front of them, on the right. To bet, the player
+//    picks up a chip (VR hand/controller, or mouse in desktop mode) and drops it on the layout: if it is close enough
+//    to a box, it slides onto it. Grabbing a chip in the middle of a stack also takes every chip above it.
+//    A chip dropped anywhere else goes back to the player's stacks. VIEW toggles the view above the layout.
+//  - SPIN: the view moves above the wheel to follow the ball, then comes back to the player's seat.
+//  - The dealer spins the wheel and the ball, puts the "dolly" on the winning number, collects and pays.
+//  - Guided tutorial on the first PLAY (SKIP to skip it): a yellow frame surrounds the button (or the box) to use.
+// European roulette (a single 0): even-money bets 1:1, dozen 2:1, straight number 35:1.
 public class RouletteTableGame : MonoBehaviour
 {
-    [Header("Croupier")]
+    [Header("Dealer")]
     public BlackjackDealer dealer;
 
-    [Header("Roue (tout est dans le repere de 'center', a la hauteur du tapis)")]
+    [Header("Wheel (everything is in the space of 'center', at the height of the felt)")]
     public Transform center;
     public Transform rotor;
     public Transform ball;
@@ -26,51 +29,55 @@ public class RouletteTableGame : MonoBehaviour
     public float trackRadius = 0.33f, trackHeight = 0.095f;
     public float pocketRadius = 0.198f, pocketHeight = 0.062f;
 
-    [Header("Tapis")]
-    [Tooltip("Parent des cases 'Spot_RED', 'Spot_17'... (chaque case a un collider + rayon qui appelle PickSpot).")]
+    [Header("Felt")]
+    [Tooltip("Parent of the boxes 'Spot_RED', 'Spot_17'... (each box has a collider + ray that calls PickSpot).")]
     public Transform layout;
     public Transform dolly;
     public Transform playerChips;
     public Transform chipTray;
-    [Tooltip("Materiaux des jetons de 5, 10, 25 et 100.")]
+    [Tooltip("Materials of the 5, 10, 25 and 100 chips.")]
     public Material[] chipMaterials = new Material[4];
+    [Tooltip("Grabbable chip (Assets/Casino/Prefabs/Chip.prefab): the player's chips are made from it.")]
+    public GameObject chipPrefab;
+    [Tooltip("Material of the 1 chip (white).")]
+    public Material whiteChipMaterial;
 
-    [Header("Joueur et vues")]
+    [Header("Player and views")]
     public Transform seatEyes;
     public Transform standSpot;
-    [Tooltip("Vue plongeante sur le tapis pendant les mises.")]
+    [Tooltip("Top-down view of the layout during betting.")]
     public Transform viewLayout;
-    [Tooltip("Vue au-dessus de la roue pendant le lancer.")]
+    [Tooltip("View above the wheel during the spin.")]
     public Transform viewWheel;
     public float viewMoveTime = 0.9f;
 
-    [Header("Boutons (roles changeants)")]
+    [Header("Buttons (changing roles)")]
     public GameObject[] slots;
     public float slotSpacing = 0.145f;
 
-    [Header("Affichage")]
+    [Header("Display")]
     public TextMeshPro screen;
-    [Tooltip("Texte visible depuis les vues plongeantes (copie de l'ecran).")]
+    [Tooltip("Text visible from the top-down views (copy of the screen).")]
     public TextMeshPro zoomText;
-    [Tooltip("Grand panneau suspendu au-dessus de la table (optionnel).")]
+    [Tooltip("Big panel hanging above the table (optional).")]
     public TextMeshPro board;
     public TextMeshPro resultBadge;
     public Renderer resultBadgeBack;
     public Material redMaterial, blackMaterial, greenMaterial;
     public Material highlightMaterial;
 
-    [Header("Sons")]
+    [Header("Sounds")]
     public AudioSource sfx;
     public AudioSource rollSource;
     public AudioClip winClip;
 
-    // ================================================================ regles
+    // ================================================================ rules
 
     public static readonly int[] Order = RouletteWheel.Order;
     public static bool IsRed(int n) => RouletteWheel.IsRed(n);
     private const float PocketStep = 360f / 37f;
 
-    // gain (en plus de la mise) pour 1 mise sur "id" si le numero n sort, -1 si perdu
+    // winnings (on top of the bet) for 1 bet on "id" if number n comes up, -1 if lost
     private static int Payout(string id, int n)
     {
         if (int.TryParse(id, out int k)) return k == n ? 35 : -1;
@@ -109,11 +116,10 @@ public class RouletteTableGame : MonoBehaviour
     private static string ColorName(int n) => n == 0 ? "GREEN" : (IsRed(n) ? "RED" : "BLACK");
     private static string ColorTag(int n) => n == 0 ? "#3CFF6E" : (IsRed(n) ? "#FF4D4D" : "#FFFFFF");
 
-    // ================================================================ etat
+    // ================================================================ state
 
-    private enum Phase { Idle, Betting, Pick, Chips, Busy }
+    private enum Phase { Idle, Betting, Busy }
     private Phase phase = Phase.Idle;
-    private string sel;          // case qui recoit les jetons
 
     private readonly Dictionary<string, Transform> spots = new Dictionary<string, Transform>();
     private readonly Dictionary<string, int> bets = new Dictionary<string, int>();
@@ -125,14 +131,14 @@ public class RouletteTableGame : MonoBehaviour
 
     private int TotalBet => bets.Values.Sum();
 
-    // roue et bille
+    // wheel and ball
     private float rotorAngle, rotorSpeed;
     private enum BallState { InPocket, Free }
     private BallState ballState = BallState.InPocket;
-    private float ballRel;               // angle de la bille par rapport au rotor quand elle est dans une case
+    private float ballRel;               // angle of the ball relative to the rotor when it is in a pocket
     private Vector3 dollyRest;
 
-    // vue du joueur
+    // player's view
     private Transform viewPivot, currentView;
     private Coroutine viewMove;
 
@@ -144,7 +150,37 @@ public class RouletteTableGame : MonoBehaviour
     private AudioClip chipClip, clickClip;
     private static readonly int[] ChipValues = { 100, 25, 10, 5 };
 
-    // ================================================================ tutoriel guide
+    // ================================================================ physical chips of the player
+
+    private const float ChipDiameter = 0.04f, ChipThick = 0.005f;
+    private const int HomePerColumn = 12;            // chips per stack in front of the player, then a new stack behind
+    private const float ChipReach = 0.42f;           // horizontal distance from the seated eyes to the player's stacks
+    private const float SnapDistance = 0.06f;       // a chip dropped this close to a box goes onto it
+    private const float MaxDropHeight = 0.35f;       // ...if it is dropped at most this high above the layout
+
+    private class TableChip
+    {
+        public GameObject go;
+        public Rigidbody rb;
+        public Grabbable grab;
+        public Collider[] cols;
+        public int type;                 // CasinoBank chip type (0 = 1, 1 = 5, 2 = 10, 3 = 25, 4 = 100)
+        public string pile;              // "H<type>" = player's stack, otherwise a box id ("RED", "17"...); null = in hand
+        public bool held;
+        public readonly List<TableChip> riders = new List<TableChip>();   // chips carried on top of this one
+        public Coroutine move;
+        public int Value => CasinoBank.ChipValues[type];
+    }
+
+    private readonly List<TableChip> chips = new List<TableChip>();
+    private readonly Dictionary<string, List<TableChip>> piles = new Dictionary<string, List<TableChip>>();
+    private readonly Dictionary<string, TextMeshPro> pileLabels = new Dictionary<string, TextMeshPro>();
+    private Transform chipRoot;
+    private bool homeDirty;
+    private static string HomeKey(int type) => "H" + type;
+    private static bool IsHome(string key) => key != null && key.Length == 2 && key[0] == 'H';
+
+    // ================================================================ guided tutorial
 
     private class Step
     {
@@ -166,25 +202,37 @@ public class RouletteTableGame : MonoBehaviour
     private void StartTutorial()
     {
         if (CasinoBank.Credits < 5) CasinoBank.Win(500);
-        ClearAllBets(false);
+        ClearAllBets();
         GoView(seatEyes, true);
-        string chip = CasinoBank.Credits >= 25 ? "+25" : "+5";
         steps = new List<Step>
         {
             new Step("<b>Welcome to Roulette!</b>\nThe dealer spins the wheel and throws a ball.\nGuess where it stops: <b>37 pockets, 0 to 36</b>.", "NEXT"),
             new Step("This is the <b>betting layout</b>. Each number is <b>red</b> or <b>black</b>,\nthe <b>0</b> is green. Your chips go on these boxes.", "NEXT", null, "layout"),
-            new Step((CasinoPlayer.InVR ? "Let's place a bet. Press <b>BET</b>,\nthen aim at the layout with your ray." : "Let's place a bet. Press <b>BET</b>:\nyou will see the whole layout from above."), "BET"),
-            new Step("<b>Click the exact box</b> you want to bet on.\nThe easiest bet is the color: click <b>RED</b>.", "CELL_RED"),
-            new Step("Now choose <b>how much</b>. Each chip button adds to this box\n(press it several times). Add a <b>" + chip.Substring(1) + "</b> chip.", chip),
-            new Step("Your chips are on RED. Press <b>OK</b> to confirm.\nAfter that you can click other boxes to add more bets.", "OK"),
-            new Step((CasinoPlayer.InVR ? "Press <b>SPIN</b>, then look at the wheel\nto watch where the ball lands!" : "Press <b>SPIN</b>: the view flies above the wheel\nso you can watch where the ball lands!"), "SPIN", "resolved"),
+            new Step("These are <b>your chips</b>, on your right.\nWhite <b>1</b>, red <b>5</b>, blue <b>10</b>, green <b>25</b>, black <b>100</b>.", "NEXT", null, "chips"),
+            new Step("<b>Pick up a chip</b> and put it on <b>RED</b>.\nDrop it close to the box: it slides on by itself.\nGrab a chip in the middle of a stack to take the chips above it too.", "PLACE_RED"),
+            new Step("Your chip is on RED: that's your bet.\nYou can add more chips, on RED or any other box.\n" + (CasinoPlayer.InVR ? "Press <b>SPIN</b>, then look at the wheel\nto watch where the ball lands!" : "Press <b>SPIN</b>: the view flies above the wheel\nso you can watch where the ball lands!"), "SPIN", "resolved"),
             new Step("The ball stopped on <b><color=#FF4D4D>32 RED</color></b>: <b>you win!</b>\nRED pays <b>1:1</b>: you get your bet back plus the same amount.\nThe gold marker (the <i>dolly</i>) shows the winning number.", "NEXT"),
             new Step("<b>Payouts</b>\nRED / BLACK, EVEN / ODD, 1-18 / 19-36 pay <b>1:1</b>.\nA dozen (1st, 2nd, 3rd 12) pays <b>2:1</b>.\nOne number pays <b>35:1</b>! On <b>0</b>, all other bets lose.", "NEXT"),
-            new Step("<b>Tutorial complete!</b>\nBET to click your boxes, SPIN to play, REBET to repeat your bets,\nRULES to see this again, LEAVE to stand up.", "NEXT"),
+            new Step("<b>Tutorial complete!</b>\nPut chips on the boxes to bet, SPIN to play, CLEAR to take them back,\nREBET to repeat your bets, RULES to see this again, LEAVE to stand up.", "NEXT"),
         };
         stepIndex = 0;
         waiting = false;
         phase = Phase.Betting;
+        homeDirty = true;
+        RefreshUI();
+    }
+
+    private void SkipTutorial()
+    {
+        stepIndex = -1;
+        waiting = false;
+        tutorialDone = true;
+        forcedNumber = -1;
+        phase = Phase.Betting;
+        homeDirty = true;
+        message = TotalBet > 0
+            ? "Tutorial skipped. Total bet " + TotalBet + ". Press SPIN when ready."
+            : "Tutorial skipped. Put chips on the boxes to bet, then press SPIN.";
         RefreshUI();
     }
 
@@ -196,7 +244,7 @@ public class RouletteTableGame : MonoBehaviour
         {
             stepIndex = -1;
             tutorialDone = true;
-            message = "Your turn! Press BET to place your chips.";
+            message = "Your turn! Put your chips on the boxes, then SPIN.";
         }
         RefreshUI();
     }
@@ -217,13 +265,13 @@ public class RouletteTableGame : MonoBehaviour
                 if (t.name.StartsWith("Spot_")) spots[t.name.Substring(5)] = t;
         if (dolly != null) dollyRest = dolly.position;
 
-        viewPivot = new GameObject("Vue_Camera").transform;
+        viewPivot = new GameObject("Camera_View").transform;
         viewPivot.SetParent(transform, false);
         currentView = seatEyes;
 
-        tutoFrame = BuildFrame("Cadre_Tutoriel");
-        cursorFrame = BuildFrame("Cadre_Case");
-        arrow = Bar(transform, "Fleche_Tutoriel").transform;
+        tutoFrame = BuildFrame("Tutorial_Frame");
+        cursorFrame = BuildFrame("Cell_Frame");
+        arrow = Bar(transform, "Tutorial_Arrow").transform;
         arrow.localScale = Vector3.one * 0.03f;
         arrow.gameObject.SetActive(false);
 
@@ -233,15 +281,33 @@ public class RouletteTableGame : MonoBehaviour
             slotLabels[i] = slots[i] != null ? slots[i].GetComponentsInChildren<TMP_Text>(true) : new TMP_Text[0];
 
         ballRel = UnityEngine.Random.Range(0, 37) * PocketStep;
-        rotorSpeed = 12f;   // la roue tourne doucement au repos
+        rotorSpeed = 12f;   // the wheel turns slowly when idle
         SetBadge("");
         if (zoomText != null) zoomText.gameObject.SetActive(false);
+
+        chipRoot = new GameObject("Player_Chips").transform;
+        chipRoot.SetParent(transform, false);
+        // The player's stacks go on the table right in front of the seat, within easy reach
+        // (the old marker was about 77 cm away, to the right).
+        if (playerChips != null && seatEyes != null)
+        {
+            Vector3 p = seatEyes.position + transform.forward * ChipReach;
+            p -= transform.up * Vector3.Dot(p - playerChips.position, transform.up);   // keep the table height
+            playerChips.position = p;
+        }
+        for (int t = 0; t < CasinoBank.ChipTypes; t++) piles[HomeKey(t)] = new List<TableChip>();
+        foreach (var id in spots.Keys) piles[id] = new List<TableChip>();
+        CasinoBank.Changed += OnBankChanged;
         RefreshUI();
     }
 
+    private void OnDestroy() { CasinoBank.Changed -= OnBankChanged; }
+
+    private void OnBankChanged() { homeDirty = true; }
+
     private void Update()
     {
-        // le rotor tourne toujours et ralentit lentement vers une petite vitesse de repos
+        // the rotor always turns and slowly slows down to a small idle speed
         rotorSpeed = Mathf.Lerp(12f, rotorSpeed, Mathf.Exp(-Time.deltaTime / 10f));
         rotorAngle = Mathf.Repeat(rotorAngle + rotorSpeed * Time.deltaTime, 360f);
         if (rotor != null) rotor.localRotation = Quaternion.Euler(0f, rotorAngle, 0f);
@@ -255,25 +321,37 @@ public class RouletteTableGame : MonoBehaviour
             arrow.localPosition = tutoFrame.bounds.center + Vector3.up * (tutoFrame.bounds.extents.y + 0.07f + 0.02f * Mathf.Sin(Time.time * 5f));
             arrow.localRotation = Quaternion.Euler(0f, Time.time * 90f, 0f) * Quaternion.Euler(45f, 0f, 45f);
         }
+
+        UpdateChips();
     }
 
     private void LateUpdate()
     {
-        // le numero gagnant se tourne doucement vers le joueur (en restant droit)
+        // chips carried on top of a held chip follow it
+        foreach (var c in chips)
+        {
+            if (!c.held || c.go == null) continue;
+            Transform h = c.go.transform;
+            for (int k = 0; k < c.riders.Count; k++)
+                if (c.riders[k].go != null)
+                    c.riders[k].go.transform.SetPositionAndRotation(h.position + h.up * (ChipThick * (k + 1)), h.rotation);
+        }
+
+        // the winning number turns smoothly towards the player (staying upright)
         if (resultBadge == null) return;
         CasinoPlayer.FaceHead(resultBadge.transform.parent != null ? resultBadge.transform.parent : resultBadge.transform);
     }
 
     private static Vector3 BallPos(float angle, float r, float h) => Quaternion.Euler(0f, angle, 0f) * new Vector3(0f, h, r);
 
-    // ================================================================ vues (camera du joueur)
+    // ================================================================ views (player's camera)
 
-    // Deplace la vue du joueur (assis) vers une pose : en douceur, ou tout de suite.
+    // Moves the (seated) player's view to a pose: smoothly, or right away.
     private void GoView(Transform to, bool instant = false)
     {
         if (to == null || !CasinoPlayer.Seated) { currentView = to != null ? to : currentView; return; }
-        // VR : jamais de camera qui vole (le decor bougerait autour du joueur) : on reste sur le siege,
-        // le tapis se vise au rayon et la roue se regarde depuis la place.
+        // VR: never a flying camera (the world would move around the player): stay in the seat,
+        // aim at the layout with the ray and look at the wheel from the seat.
         if (CasinoPlayer.InVR) { currentView = to; RefreshZoom(); return; }
         if (viewMove != null) StopCoroutine(viewMove);
         viewMove = null;
@@ -303,7 +381,7 @@ public class RouletteTableGame : MonoBehaviour
         if (zoomText != null) zoomText.gameObject.SetActive(!CasinoPlayer.InVR && CasinoPlayer.Seated && currentView != seatEyes && currentView != null);
     }
 
-    // ================================================================ boutons et cases
+    // ================================================================ buttons and boxes
 
     public void Slot0() => Press(0);
     public void Slot1() => Press(1);
@@ -312,26 +390,21 @@ public class RouletteTableGame : MonoBehaviour
     public void Slot4() => Press(4);
     public void Slot5() => Press(5);
 
-    // Appele par le rayon (VR) ou le clic souris (mode desktop) sur une case du tapis.
+    // Called by the ray (VR) or a mouse click (desktop mode) on a box: bets are made with chips now, so just a hint.
     public void PickSpot(string id)
     {
-        if (!spots.ContainsKey(id)) return;
-        if (InTutorial)
-        {
-            if (waiting || CurrentStep.action != "CELL_" + id) return;
-            Choose(id);
-            NextStep();
-            return;
-        }
-        if (phase != Phase.Pick && phase != Phase.Chips) return;
-        Choose(id);
+        if (!spots.ContainsKey(id) || InTutorial || phase != Phase.Betting) return;
+        message = "<b>" + SpotName(id) + "</b> pays " + PayText(id) + ". Pick up a chip and put it on the box.";
+        RefreshUI();
     }
 
     private void Press(int i)
     {
         if (slotAction == null || i >= slotAction.Length || string.IsNullOrEmpty(slotAction[i])) return;
         string a = slotAction[i];
-        if (InTutorial && (waiting || a != CurrentStep.action)) return;   // seul le bouton encadre repond
+        if (a == "SKIP") { if (InTutorial && !waiting) SkipTutorial(); return; }
+        if (a == "SPIN" && TotalBet <= 0) { message = "Put at least one chip on a box first."; RefreshUI(); return; }
+        if (InTutorial && (waiting || a != CurrentStep.action)) return;   // only the framed button responds
         Do(a);
         if (InTutorial && !waiting && a == CurrentStep.action)
         {
@@ -349,10 +422,11 @@ public class RouletteTableGame : MonoBehaviour
                 currentView = seatEyes;
                 if (CasinoBank.Credits < 5) CasinoBank.Win(500);
                 if (!tutorialDone) { StartTutorial(); return; }
-                EnterBetting("Welcome back! Press BET to place your chips.");
+                EnterBetting("Welcome back! Put your chips on the boxes, then SPIN.");
                 break;
             case "LEAVE":
-                ClearAllBets(true);
+                ClearAllBets();
+                DespawnChips();
                 if (viewMove != null) StopCoroutine(viewMove);
                 currentView = seatEyes;
                 if (standSpot != null) CasinoPlayer.Stand(standSpot);
@@ -363,32 +437,18 @@ public class RouletteTableGame : MonoBehaviour
                 break;
             case "RULES": StartTutorial(); break;
 
-            case "BET":
-                EnterPick("<b>Click the box</b> you want to bet on.");
+            case "VIEW":
+                bool top = currentView == viewLayout && viewLayout != null;
+                GoView(top ? seatEyes : viewLayout);
+                RefreshUI();
                 break;
             case "REBET":
-                foreach (var kv in lastBets) SetSpotBet(kv.Key, kv.Value);
-                EnterPick("Same bets as last time. Click a box to change it, or SPIN.");
+                EnterBetting(Rebet() ? "Same bets as last time. Move chips to change them, or SPIN."
+                                     : "Not enough chips to repeat all your last bets.");
                 break;
-            case "DONE":
-                GoView(seatEyes);
-                EnterBetting(TotalBet > 0 ? "Total bet " + TotalBet + ". Press SPIN when ready." : "Press BET to place your chips.");
-                break;
-
-            // --- montant sur la case choisie
-            case "+5": AddChips(5); break;
-            case "+25": AddChips(25); break;
-            case "+100": AddChips(100); break;
-            case "ALLIN": SetSpotBet(sel, Get(sel) + (CasinoBank.Credits - TotalBet) / 5 * 5); break;
-            case "CLEAR": SetSpotBet(sel, 0); break;
-            case "OK":
-                EnterPick(TotalBet > 0 ? "Total bet <b>" + TotalBet + "</b>. Click another box, or SPIN." : "Click the box you want to bet on.");
-                break;
-
             case "CLEARALL":
-                ClearAllBets(true);
-                if (phase == Phase.Pick) EnterPick("Bets removed. Click a box to bet.");
-                else EnterBetting("Bets removed. Press BET.");
+                ClearAllBets();
+                EnterBetting("Your chips are back in front of you.");
                 break;
             case "SPIN":
                 if (InTutorial) forcedNumber = 32;
@@ -398,91 +458,411 @@ public class RouletteTableGame : MonoBehaviour
         }
     }
 
-    private void Choose(string id)
-    {
-        sel = id;
-        phase = Phase.Chips;
-        message = "<b>" + SpotName(id) + "</b> (pays " + PayText(id) + "). Choose the amount: "
-                + (Get(id) > 0 ? Get(id) + " on it now." : "add chips.")
-                + "  <size=80%>Free credits " + (CasinoBank.Credits - TotalBet) + "</size>";
-        Click();
-        RefreshUI();
-    }
-
-    // ================================================================ mises
+    // ================================================================ bets (physical chips)
 
     private int Get(string id) => id != null && bets.TryGetValue(id, out int v) ? v : 0;
 
-    private void AddChips(int v)
+    private Vector3 SpotPos(string id) => spots[id].position + spots[id].up * 0.0012f;
+
+    private int FreeChipsValue() => Enumerable.Range(0, CasinoBank.ChipTypes).Sum(t => piles[HomeKey(t)].Count * CasinoBank.ChipValues[t]);
+
+    // Where chip number "index" of a stack sits: player's stacks on the right (one per colour, a new stack behind
+    // every HomePerColumn chips), or a box of the layout.
+    private Vector3 PileSlot(string key, int index)
     {
-        if (TotalBet + v > CasinoBank.Credits) return;
-        SetSpotBet(sel, Get(sel) + v);
+        if (IsHome(key))
+        {
+            int t = key[1] - '0', col = index / HomePerColumn, row = index % HomePerColumn;
+            Vector3 basePos = playerChips != null ? playerChips.position : transform.position;
+            return basePos + transform.right * ((t - 2) * 0.055f) + transform.forward * (col * 0.05f)
+                   + transform.up * (ChipThick * (row + 0.5f));
+        }
+        return SpotPos(key) + spots[key].up * (ChipThick * (index + 0.5f));
     }
 
-    private void SetSpotBet(string id, int amount)
+    private Material ChipMaterial(int type)
     {
-        if (id == null || !spots.ContainsKey(id)) return;
-        amount = Mathf.Max(0, amount);
-        if (stacks.TryGetValue(id, out var old) && old != null) Destroy(old);
-        stacks.Remove(id);
-        bets.Remove(id);
-        if (amount > 0)
+        if (type == 0)
         {
-            bets[id] = amount;
-            var s = MakeStack(amount, SpotPos(id), true);
-            stacks[id] = s;
-            StartCoroutine(Drop(s.transform));
+            if (whiteChipMaterial == null && chipMaterials != null && chipMaterials.Length > 0 && chipMaterials[0] != null)
+            {
+                whiteChipMaterial = new Material(chipMaterials[0]) { name = "Chip_White_Runtime" };
+                whiteChipMaterial.color = new Color(0.92f, 0.92f, 0.9f);
+                if (whiteChipMaterial.HasProperty("_BaseColor")) whiteChipMaterial.SetColor("_BaseColor", new Color(0.92f, 0.92f, 0.9f));
+            }
+            return whiteChipMaterial;
         }
-        Click();
-        message = Get(id) > 0
-            ? "<b>" + Get(id) + "</b> on " + SpotName(id) + " (pays " + PayText(id) + ").  Total bet " + TotalBet + "  <size=80%>Free " + (CasinoBank.Credits - TotalBet) + "</size>"
-            : "No chips on " + SpotName(id) + ".";
+        return chipMaterials != null && chipMaterials.Length >= type ? chipMaterials[type - 1] : null;   // 5 red, 10 blue, 25 green, 100 black
+    }
+
+    private TableChip SpawnChip(int type, Vector3 pos)
+    {
+        GameObject prefab = chipPrefab;
+#if UNITY_EDITOR
+        if (prefab == null) prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Casino/Prefabs/Chip.prefab");
+#endif
+        GameObject go;
+        if (prefab != null) go = Instantiate(prefab, pos, transform.rotation, chipRoot);
+        else
+        {
+            go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);   // no prefab: still works with the mouse, not with VR hands
+            go.transform.SetParent(chipRoot, false);
+            go.transform.SetPositionAndRotation(pos, transform.rotation);
+            go.AddComponent<Rigidbody>();
+        }
+        go.name = "Chip_" + CasinoBank.ChipValues[type];
+        go.transform.localScale = new Vector3(ChipDiameter, ChipThick / 2f, ChipDiameter);   // Unity cylinder is 2 units high
+        var mat = ChipMaterial(type);
+        var rend = go.GetComponent<MeshRenderer>();
+        if (mat != null && rend != null) rend.sharedMaterial = mat;
+        foreach (var label in go.GetComponentsInChildren<TMP_Text>(true))
+        {
+            label.text = CasinoBank.ChipValues[type].ToString();
+            label.color = type == 0 ? new Color(0.1f, 0.1f, 0.1f) : Color.white;
+        }
+        var c = new TableChip
+        {
+            go = go,
+            rb = go.GetComponent<Rigidbody>(),
+            grab = go.GetComponent<Grabbable>(),
+            cols = go.GetComponentsInChildren<Collider>(true),
+            type = type,
+        };
+        c.rb.isKinematic = true;   // chips stay neatly stacked; they only move when held or when the game moves them
+        c.rb.interpolation = RigidbodyInterpolation.None;
+        chips.Add(c);
+        return c;
+    }
+
+    private void DestroyChip(TableChip c)
+    {
+        chips.Remove(c);
+        if (c.pile != null && piles.TryGetValue(c.pile, out var p)) p.Remove(c);
+        if (c.go != null) Destroy(c.go);
+    }
+
+    private void DespawnChips()
+    {
+        foreach (var c in chips.ToList()) DestroyChip(c);
+        foreach (var p in piles.Values) p.Clear();
+        RecountBets();
+    }
+
+    // The player's stacks always show their chips (CasinoBank) minus the chips on the layout.
+    private void SyncHome()
+    {
+        homeDirty = false;
+        if (phase == Phase.Idle || !CasinoPlayer.Seated) return;
+        for (int t = 0; t < CasinoBank.ChipTypes; t++)
+        {
+            var home = piles[HomeKey(t)];
+            int onLayout = chips.Count(x => x.type == t && x.pile != null && !IsHome(x.pile));
+            int want = Mathf.Max(0, CasinoBank.ChipCount(t) - onLayout);
+            while (home.Count > want) DestroyChip(home[home.Count - 1]);
+            while (home.Count < want)
+            {
+                var c = SpawnChip(t, PileSlot(HomeKey(t), home.Count) + Vector3.up * 0.05f);
+                c.pile = HomeKey(t);
+                home.Add(c);
+            }
+            LayoutPile(HomeKey(t));
+        }
         RefreshUI();
     }
 
-    private Vector3 SpotPos(string id) => spots[id].position + spots[id].up * 0.0012f;
-
-    private void ClearAllBets(bool slideBack)
+    private bool IsHeld(TableChip c)
     {
-        foreach (var s in stacks.Values)
+        if (c.grab != null && c.grab.SelectingPointsCount > 0) return true;   // VR hand or controller
+#if UNITY_EDITOR
+        if (DesktopTestController.Held != null && DesktopTestController.Held == c.rb) return true;   // mouse (desktop mode)
+#endif
+        return false;
+    }
+
+    private void UpdateChips()
+    {
+        if (homeDirty && !chips.Any(x => x.held)) SyncHome();
+        foreach (var c in chips.ToList())
         {
-            if (s == null) continue;
-            if (slideBack && playerChips != null) StartCoroutine(Slide(s.transform, playerChips.position, 0.35f, 0.03f, true));
-            else Destroy(s);
+            if (c.go == null) { chips.Remove(c); continue; }
+            bool h = IsHeld(c);
+            if (h && !c.held) PickUp(c);
+            else if (!h && c.held) Release(c);
         }
-        stacks.Clear();
-        bets.Clear();
     }
 
-    private IEnumerator Drop(Transform t)
+    // A chip is picked up: it leaves its stack, and the chips above it come along.
+    private void PickUp(TableChip c)
     {
-        Vector3 end = t.position;
-        yield return Tween(0.15f, e => { if (t != null) t.position = end + Vector3.up * (0.04f * (1f - e)); });
+        c.held = true;
+        if (c.move != null) { StopCoroutine(c.move); c.move = null; }
+        c.riders.Clear();
+        string from = c.pile;
+        if (from != null && piles.TryGetValue(from, out var pile))
+        {
+            int i = pile.IndexOf(c);
+            if (i >= 0)
+            {
+                int end = IsHome(from) ? Mathf.Min(pile.Count, (i / HomePerColumn + 1) * HomePerColumn) : pile.Count;
+                for (int k = i + 1; k < end; k++) c.riders.Add(pile[k]);
+                pile.RemoveRange(i, end - i);
+            }
+        }
+        c.pile = null;
+        foreach (var r in c.riders)
+        {
+            if (r.move != null) { StopCoroutine(r.move); r.move = null; }
+            r.pile = null;
+            SetCollidable(r, false);   // the chips on top don't block the hand or the mouse
+        }
+        if (from != null) LayoutPile(from);
+        RecountBets();
+        Click();
+        if (!InTutorial && phase == Phase.Betting)
+        {
+            int v = c.Value + c.riders.Sum(x => x.Value);
+            message = "Holding <b>" + v + "</b>. Drop on a box to bet, anywhere else to put it back.";
+            RefreshUI();
+        }
     }
 
-    // ================================================================ un tour de roue
+    // A chip is released: onto the nearest box if it is close enough (and betting is open), otherwise back home.
+    private void Release(TableChip c)
+    {
+        c.held = false;
+        var group = new List<TableChip> { c };
+        group.AddRange(c.riders);
+        c.riders.Clear();
+        foreach (var r in group) SetCollidable(r, true);
+
+        string id = NearestSpot(c.go.transform.position);
+        // Any number of bets, on any boxes. Only the tutorial step "put a chip on X" insists on X.
+        bool tutorialOk = !InTutorial || !CurrentStep.action.StartsWith("PLACE_") || CurrentStep.action == "PLACE_" + id;
+        bool allowed = id != null && phase == Phase.Betting && tutorialOk;
+        if (allowed)
+        {
+            foreach (var g in group) { g.pile = id; piles[id].Add(g); }
+            LayoutPile(id);
+            RecountBets();
+            Click();
+            message = "<b>" + Get(id) + "</b> on " + SpotName(id) + " (pays " + PayText(id) + ").  Total bet <b>" + TotalBet + "</b>. Press SPIN when ready.";
+            if (InTutorial && CurrentStep.action == "PLACE_" + id) NextStep();
+            else RefreshUI();
+            return;
+        }
+
+        var touched = new HashSet<string>();
+        foreach (var g in group) { g.pile = HomeKey(g.type); piles[g.pile].Add(g); touched.Add(g.pile); }
+        foreach (var k in touched) LayoutPile(k);
+        RecountBets();
+        if (id != null && InTutorial && CurrentStep.action.StartsWith("PLACE_"))
+            message = "Put it on <b>" + SpotName(CurrentStep.action.Substring(6)) + "</b> for now.";
+        else if (id != null && phase != Phase.Betting)
+            message = "No more bets for this spin.";
+        RefreshUI();
+    }
+
+    // Box under (or very close to) a point above the layout, or null.
+    private string NearestSpot(Vector3 p)
+    {
+        string best = null;
+        float bestScore = float.MaxValue;
+        foreach (var kv in spots)
+        {
+            Transform s = kv.Value;
+            float height = Vector3.Dot(p - s.position, s.up);
+            if (height < -0.05f || height > MaxDropHeight) continue;
+            Vector3 l = s.InverseTransformPoint(p);
+            Vector3 size = s.lossyScale;
+            float dx = Mathf.Max(0f, Mathf.Abs(l.x * size.x) - size.x / 2f);
+            float dz = Mathf.Max(0f, Mathf.Abs(l.z * size.z) - size.z / 2f);
+            float d = Mathf.Sqrt(dx * dx + dz * dz);
+            if (d > SnapDistance) continue;
+            float score = d + 0.01f * new Vector2(l.x * size.x, l.z * size.z).magnitude;   // inside a box: the closest centre wins
+            if (score < bestScore) { bestScore = score; best = kv.Key; }
+        }
+        return best;
+    }
+
+    private static void SetCollidable(TableChip c, bool on)
+    {
+        if (c.cols == null) return;
+        foreach (var col in c.cols) if (col != null) col.enabled = on;
+    }
+
+    // Slides every chip of a stack to its place (the held ones stay in the hand).
+    private void LayoutPile(string key)
+    {
+        if (!piles.TryGetValue(key, out var pile)) return;
+        for (int i = 0; i < pile.Count; i++)
+        {
+            var c = pile[i];
+            if (c.held || c.go == null) continue;
+            if (c.move != null) StopCoroutine(c.move);
+            c.move = StartCoroutine(MoveChip(c, PileSlot(key, i)));
+        }
+        if (!IsHome(key)) UpdateLabel(key);
+    }
+
+    private IEnumerator MoveChip(TableChip c, Vector3 to)
+    {
+        Transform t = c.go.transform;
+        if (!c.rb.isKinematic) c.rb.linearVelocity = Vector3.zero;
+        c.rb.isKinematic = true;
+        Vector3 from = t.position;
+        Quaternion r0 = t.rotation, r1 = transform.rotation;
+        float arc = Mathf.Min(0.05f, Vector3.Distance(from, to) * 0.3f);
+        yield return Tween(0.2f, e =>
+        {
+            if (t == null) return;
+            t.SetPositionAndRotation(Vector3.Lerp(from, to, e) + Vector3.up * (Mathf.Sin(e * Mathf.PI) * arc), Quaternion.Slerp(r0, r1, e));
+        });
+        c.move = null;
+    }
+
+    // Amount written above each box that has chips.
+    private void UpdateLabel(string id)
+    {
+        var pile = piles[id];
+        pileLabels.TryGetValue(id, out var label);
+        if (pile.Count == 0)
+        {
+            if (label != null) Destroy(label.gameObject);
+            pileLabels.Remove(id);
+            return;
+        }
+        if (label == null)
+        {
+            var go = new GameObject("Bet_Amount_" + id, typeof(RectTransform));
+            go.transform.SetParent(chipRoot, false);
+            label = go.AddComponent<TextMeshPro>();
+            label.fontSize = 0.32f;
+            label.fontStyle = FontStyles.Bold;
+            label.alignment = TextAlignmentOptions.Center;
+            label.color = new Color(1f, 0.85f, 0.3f);
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+            label.rectTransform.sizeDelta = new Vector2(0.08f, 0.03f);
+            pileLabels[id] = label;
+        }
+        label.text = pile.Sum(c => c.Value).ToString();
+        label.transform.position = PileSlot(id, pile.Count) + Vector3.up * 0.018f;
+        label.transform.rotation = transform.rotation * Quaternion.Euler(50f, 0f, 0f);
+    }
+
+    private void RecountBets()
+    {
+        if (phase == Phase.Busy) return;   // during the spin, "bets" holds the committed bets
+        bets.Clear();
+        foreach (var kv in piles)
+        {
+            if (IsHome(kv.Key) || kv.Value.Count == 0) continue;
+            bets[kv.Key] = kv.Value.Sum(c => c.Value);
+        }
+        foreach (var id in pileLabels.Keys.ToList()) if (!bets.ContainsKey(id)) UpdateLabel(id);
+    }
+
+    // CLEAR: every chip on the layout goes back to the player's stacks.
+    private void ClearAllBets()
+    {
+        var touched = new HashSet<string>();
+        foreach (var id in spots.Keys)
+        {
+            var pile = piles[id];
+            foreach (var c in pile) { c.pile = HomeKey(c.type); piles[c.pile].Add(c); touched.Add(c.pile); }
+            pile.Clear();
+            UpdateLabel(id);
+        }
+        foreach (var k in touched) LayoutPile(k);
+        RecountBets();
+        if (touched.Count > 0) Click();
+    }
+
+    // REBET: the same amounts on the same boxes, with the chips the player has (largest first).
+    private bool Rebet()
+    {
+        bool all = true;
+        foreach (var kv in lastBets)
+        {
+            if (!spots.ContainsKey(kv.Key)) continue;
+            int left = kv.Value;
+            var taken = new List<TableChip>();
+            for (int t = CasinoBank.ChipTypes - 1; t >= 0 && left > 0; t--)
+            {
+                var home = piles[HomeKey(t)];
+                while (left >= CasinoBank.ChipValues[t] && home.Count > taken.Count(x => x.type == t))
+                {
+                    taken.Add(home[home.Count - 1 - taken.Count(x => x.type == t)]);
+                    left -= CasinoBank.ChipValues[t];
+                }
+            }
+            if (left > 0) { all = false; continue; }
+            foreach (var c in taken) { piles[c.pile].Remove(c); c.pile = kv.Key; piles[kv.Key].Add(c); }
+            for (int t = 0; t < CasinoBank.ChipTypes; t++) LayoutPile(HomeKey(t));
+            LayoutPile(kv.Key);
+        }
+        RecountBets();
+        Click();
+        return all;
+    }
+
+    // SPIN: the chips on the layout are paid to the house (CasinoBank) and can't be picked up any more.
+    // Each box's chips are grouped under one object so the dealer can carry them (stacks[id]).
+    private bool CommitBets()
+    {
+        var counts = new int[CasinoBank.ChipTypes];
+        foreach (var id in spots.Keys) foreach (var c in piles[id]) counts[c.type]++;
+        if (!CasinoBank.TakeChips(counts)) return false;
+        stacks.Clear();
+        foreach (var id in spots.Keys)
+        {
+            var pile = piles[id];
+            if (pile.Count == 0) continue;
+            var root = new GameObject("Bet_" + id).transform;
+            root.SetParent(transform, false);
+            root.position = SpotPos(id);
+            for (int i = 0; i < pile.Count; i++)
+            {
+                var c = pile[i];
+                if (c.move != null) { StopCoroutine(c.move); c.move = null; }
+                c.go.transform.SetPositionAndRotation(PileSlot(id, i), transform.rotation);
+                c.go.transform.SetParent(root, true);
+                SetCollidable(c, false);
+                if (c.grab != null) c.grab.enabled = false;
+                foreach (var t in c.go.GetComponentsInChildren<Transform>(true))
+                    if (t != c.go.transform && t.name.StartsWith("ISDK")) t.gameObject.SetActive(false);   // no more grabbing
+                chips.Remove(c);
+            }
+            if (pileLabels.TryGetValue(id, out var label) && label != null) label.transform.SetParent(root, true);
+            pileLabels.Remove(id);
+            pile.Clear();
+            stacks[id] = root.gameObject;
+        }
+        return true;
+    }
+
+    // ================================================================ one spin of the wheel
 
     private IEnumerator SpinRound()
     {
         phase = Phase.Busy;
         int total = TotalBet;
-        if (total <= 0 || !CasinoBank.TryBet(total)) { ClearAllBets(true); GoView(seatEyes); EnterBetting("Not enough credits for these bets."); yield break; }
         lastBets = new Dictionary<string, int>(bets);
+        if (total <= 0 || !CommitBets()) { ClearAllBets(); GoView(seatEyes); EnterBetting("Not enough chips for these bets."); yield break; }
         SetBadge("");
         message = "The dealer takes the ball...";
         RefreshUI();
-        GoView(viewWheel != null ? viewWheel : seatEyes);   // on survole la roue pour suivre la bille
+        GoView(viewWheel != null ? viewWheel : seatEyes);   // fly over the wheel to follow the ball
 
-        // 1. le croupier reprend la bille dans sa case et la porte au bord de la cuvette
+        // 1. the dealer takes the ball back from its pocket and carries it to the edge of the bowl
         float launch = LaunchAngle();
         yield return CarryBall(BallPos(launch, trackRadius, trackHeight + 0.02f));
 
-        // 2. il lance le rotor d'un geste sur la tourelle
+        // 2. he spins the rotor with a gesture on the turret
         message = "The dealer spins the wheel...";
         RefreshUI();
         yield return SpinRotorGesture();
 
-        // 3. il lance la bille dans l'autre sens
+        // 3. he throws the ball in the other direction
         int index = forcedNumber >= 0 ? Array.IndexOf(Order, forcedNumber) : UnityEngine.Random.Range(0, 37);
         forcedNumber = -1;
         message = "The ball is rolling... Good luck!";
@@ -496,17 +876,17 @@ public class RouletteTableGame : MonoBehaviour
         if (board != null) board.text = "<color=" + ColorTag(n) + ">" + n + " " + ColorName(n) + "</color>";
         message = "<color=" + ColorTag(n) + ">" + n + " " + ColorName(n) + "</color>!";
         RefreshUI();
-        yield return new WaitForSeconds(1.6f);   // le temps de bien voir la bille dans sa case
+        yield return new WaitForSeconds(1.6f);   // time to clearly see the ball in its pocket
 
-        // retour a la place du joueur pour la suite
+        // back to the player's seat for what follows
         GoView(seatEyes);
         yield return new WaitForSeconds(viewMoveTime * 0.6f);
 
-        // 4. la dolly sur le numero gagnant
+        // 4. the dolly on the winning number
         if (dolly != null && spots.ContainsKey(n.ToString()))
             yield return CarryWithHand(dolly, SpotPos(n.ToString()) + Vector3.up * 0.001f, 0.5f);
 
-        // 5. on ramasse les mises perdantes, puis on paye les gagnantes
+        // 5. collect the losing bets, then pay the winning ones
         int back = 0;
         var winners = new List<(string id, int win)>();
         foreach (var kv in bets.ToList())
@@ -546,18 +926,18 @@ public class RouletteTableGame : MonoBehaviour
         else message += " You lose " + total + ".";
         RefreshUI();
 
-        // 6. la dolly revient
+        // 6. the dolly comes back
         yield return new WaitForSeconds(1.2f);
         if (dolly != null) yield return CarryWithHand(dolly, dollyRest, 0.45f);
         yield return dealer.Rest(true, 0.3f);
 
         string result = message;
         if (CasinoBank.Credits < 5) { CasinoBank.Win(500); result += " The house offers you 500 credits."; }
-        EnterBetting(result + " <size=80%>BET to play, REBET for the same bets.</size>");
+        EnterBetting(result + " <size=80%>Put chips on the boxes, or REBET for the same bets.</size>");
         Raise("resolved");
     }
 
-    // angle (repere de la roue) du point du bord le plus proche du croupier
+    // angle (in the wheel's space) of the point of the rim closest to the dealer
     private float LaunchAngle()
     {
         Vector3 d = center.InverseTransformPoint(dealer.transform.position);
@@ -595,7 +975,7 @@ public class RouletteTableGame : MonoBehaviour
         yield return dealer.MoveHand(true, dealer.Reachable(ball.position, true) + Vector3.up * 0.02f, 0.25f);
     }
 
-    // La bille tourne sur la piste en sens inverse, ralentit, descend, rebondit sur les cases et s'arrete dans "index".
+    // The ball runs on the track in the opposite direction, slows down, drops, bounces on the pockets and stops in "index".
     private IEnumerator BallRun(float launchAngle, int index)
     {
         if (rollSource != null) { rollSource.pitch = 1.2f; rollSource.Play(); }
@@ -619,7 +999,7 @@ public class RouletteTableGame : MonoBehaviour
             yield return null;
         }
 
-        // descente : angle relatif au rotor qui ralentit jusqu'a la case visee
+        // descent: angle relative to the rotor, which slows down until the target pocket
         float rel0 = angle - rotorAngle;
         float relT = index * PocketStep;
         float vRel = Mathf.Abs(wDrop - rotorSpeed);
@@ -649,7 +1029,7 @@ public class RouletteTableGame : MonoBehaviour
         yield return new WaitForSeconds(0.4f);
     }
 
-    // Le croupier prend un objet (aussi loin que possible), le rapproche et le pose a "to".
+    // The dealer takes an object (as far as possible), brings it closer and puts it at "to".
     private IEnumerator CarryWithHand(Transform obj, Vector3 to, float duration, bool destroyAtEnd = false)
     {
         Vector3 objPos = obj.position;
@@ -671,7 +1051,7 @@ public class RouletteTableGame : MonoBehaviour
         if (destroyAtEnd) Destroy(obj.gameObject);
     }
 
-    // ================================================================ petits outils d'animation
+    // ================================================================ small animation tools
 
     private static IEnumerator Tween(float duration, Action<float> step)
     {
@@ -691,10 +1071,10 @@ public class RouletteTableGame : MonoBehaviour
         if (destroyAtEnd && obj != null) Destroy(obj.gameObject);
     }
 
-    // Pile de jetons ; "label" ajoute le montant ecrit au-dessus (mises du joueur).
+    // Stack of chips; "label" adds the amount written above it (player's bets).
     private GameObject MakeStack(int amount, Vector3 pos, bool label)
     {
-        var root = new GameObject("Jetons_" + amount);
+        var root = new GameObject("Chips_" + amount);
         root.transform.SetParent(transform, false);
         root.transform.position = pos;
         int total = amount, n = 0;
@@ -705,19 +1085,19 @@ public class RouletteTableGame : MonoBehaviour
                 amount -= ChipValues[v];
                 var chip = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 Destroy(chip.GetComponent<Collider>());
-                chip.name = "Jeton_" + ChipValues[v];
+                chip.name = "Chip_" + ChipValues[v];
                 chip.transform.SetParent(root.transform, false);
                 chip.transform.localScale = new Vector3(0.036f, 0.0017f, 0.036f);
                 chip.transform.localPosition = new Vector3(UnityEngine.Random.Range(-0.0012f, 0.0012f), 0.0017f + n * 0.0035f, UnityEngine.Random.Range(-0.0012f, 0.0012f));
                 chip.transform.localRotation = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f);
-                var mat = chipMaterials != null && chipMaterials.Length > 3 ? chipMaterials[3 - v] : null;   // 100 noir, 25 vert, 10 bleu, 5 rouge
+                var mat = chipMaterials != null && chipMaterials.Length > 3 ? chipMaterials[3 - v] : null;   // 100 black, 25 green, 10 blue, 5 red
                 if (mat != null) chip.GetComponent<MeshRenderer>().sharedMaterial = mat;
                 n++;
             }
         }
         if (label)
         {
-            var go = new GameObject("Montant", typeof(RectTransform));
+            var go = new GameObject("Amount", typeof(RectTransform));
             go.transform.SetParent(root.transform, false);
             go.transform.localPosition = new Vector3(0f, n * 0.0035f + 0.018f, 0f);
             go.transform.rotation = transform.rotation * Quaternion.Euler(50f, 0f, 0f);
@@ -733,7 +1113,7 @@ public class RouletteTableGame : MonoBehaviour
         return root;
     }
 
-    // ================================================================ affichage et boutons
+    // ================================================================ display and buttons
 
     private void SetBadge(string text, int n = -1)
     {
@@ -752,23 +1132,16 @@ public class RouletteTableGame : MonoBehaviour
     {
         phase = Phase.Betting;
         message = msg;
+        homeDirty = true;   // make sure the player's chips are on the table
         RefreshUI();
     }
 
-    private void EnterPick(string msg)
-    {
-        phase = Phase.Pick;
-        message = msg;
-        GoView(viewLayout != null ? viewLayout : seatEyes);
-        RefreshUI();
-    }
-
-    private static string Label(string action)
+    private string Label(string action)
     {
         switch (action)
         {
-            case "ALLIN": return "ALL IN";
             case "CLEARALL": return "CLEAR";
+            case "VIEW": return currentView == viewLayout && viewLayout != null ? "SEAT" : "VIEW";
             default: return action;
         }
     }
@@ -778,32 +1151,23 @@ public class RouletteTableGame : MonoBehaviour
         var list = new List<string>();
         if (InTutorial)
         {
-            if (!waiting && !CurrentStep.action.StartsWith("CELL_")) list.Add(CurrentStep.action);
+            if (!waiting)
+            {
+                if (!CurrentStep.action.StartsWith("PLACE_")) list.Add(CurrentStep.action);
+                list.Add("SKIP");
+            }
             return list;
         }
-        int free = CasinoBank.Credits - TotalBet;
-        bool canSpin = TotalBet > 0 && TotalBet <= CasinoBank.Credits;
         switch (phase)
         {
             case Phase.Idle: list.Add("PLAY"); break;
             case Phase.Betting:
-                list.Add("BET");
-                if (canSpin) list.Add("SPIN");
+                if (TotalBet > 0) list.Add("SPIN");
                 if (TotalBet > 0) list.Add("CLEARALL");
                 else if (lastBets.Count > 0 && lastBets.Values.Sum() <= CasinoBank.Credits) list.Add("REBET");
+                if (viewLayout != null) list.Add("VIEW");
                 list.Add("RULES");
                 list.Add("LEAVE");
-                break;
-            case Phase.Pick:
-                if (canSpin) list.Add("SPIN");
-                if (TotalBet > 0) list.Add("CLEARALL");
-                list.Add("DONE");
-                break;
-            case Phase.Chips:
-                foreach (var (a, v) in new[] { ("+5", 5), ("+25", 25), ("+100", 100) }) if (v <= free) list.Add(a);
-                if (free >= 5) list.Add("ALLIN");
-                if (Get(sel) > 0) list.Add("CLEAR");
-                list.Add("OK");
                 break;
         }
         return list;
@@ -811,7 +1175,7 @@ public class RouletteTableGame : MonoBehaviour
 
     private void RefreshUI()
     {
-        if (slotAction == null) return;   // pas encore demarre
+        if (slotAction == null) return;   // not started yet
         var actions = VisibleActions();
         int n = Mathf.Min(actions.Count, slots.Length);
         for (int i = 0; i < slots.Length; i++)
@@ -826,26 +1190,28 @@ public class RouletteTableGame : MonoBehaviour
             slots[i].transform.localPosition = new Vector3((i - (n - 1) / 2f) * slotSpacing, lp.y, lp.z);
         }
 
-        // cadre jaune du tutoriel autour du bouton (ou de la case) a presser
+        // yellow tutorial frame around the button (or the box) to press
         tutoFrame.on = false;
         if (InTutorial && !waiting)
         {
             var targets = new List<Renderer>();
             string act = CurrentStep.action;
             if (CurrentStep.highlight == "layout" && layout != null) targets.AddRange(layout.GetComponentsInChildren<Renderer>());
-            if (act.StartsWith("CELL_") && spots.TryGetValue(act.Substring(5), out var cellT)) targets.Add(cellT.GetComponent<Renderer>());
+            if (CurrentStep.highlight == "chips")
+                for (int t = 0; t < CasinoBank.ChipTypes; t++)
+                    foreach (var c in piles[HomeKey(t)]) if (c.go != null) targets.Add(c.go.GetComponent<Renderer>());
+            if (act.StartsWith("PLACE_") && spots.TryGetValue(act.Substring(6), out var cellT)) targets.Add(cellT.GetComponent<Renderer>());
             for (int i = 0; i < n; i++)
                 if (slotAction[i] == act && act != "NEXT") targets.AddRange(slots[i].GetComponentsInChildren<Renderer>());
-            if (targets.Count == 0) for (int i = 0; i < n; i++) targets.AddRange(slots[i].GetComponentsInChildren<Renderer>());   // NEXT
+            if (targets.Count == 0)   // NEXT: frame the NEXT button (not SKIP)
+                for (int i = 0; i < n; i++) if (slotAction[i] == "NEXT") targets.AddRange(slots[i].GetComponentsInChildren<Renderer>());
             tutoFrame.on = ShowFrame(tutoFrame, targets, 0.015f);
         }
         tutoFrame.root.gameObject.SetActive(tutoFrame.on);
         arrow.gameObject.SetActive(tutoFrame.on);
 
-        // cadre fixe sur la case qui recoit les jetons
-        string cell = phase == Phase.Chips ? sel : null;
-        cursorFrame.on = cell != null && spots.ContainsKey(cell) && ShowFrame(cursorFrame, new List<Renderer> { spots[cell].GetComponent<Renderer>() }, 0.004f);
-        cursorFrame.root.gameObject.SetActive(cursorFrame.on);
+        cursorFrame.on = false;
+        cursorFrame.root.gameObject.SetActive(false);
         RefreshScreen();
     }
 
@@ -856,7 +1222,7 @@ public class RouletteTableGame : MonoBehaviour
         if (InTutorial)
         {
             text = "<color=#FFD54A><size=70%>TUTORIAL  " + (stepIndex + 1) + " / " + steps.Count + "</size></color>\n" + CurrentStep.text;
-            if (!waiting) text += "\n<size=70%><color=#FFD54A>>> " + (CurrentStep.action.StartsWith("CELL_") ? "Click the highlighted box" : "Press the highlighted button") + "</color></size>";
+            if (!waiting) text += "\n<size=70%><color=#FFD54A>>> " + (CurrentStep.action.StartsWith("PLACE_") ? "Put a chip on the highlighted box" : "Press the highlighted button") + "</color>   (SKIP to skip the tutorial)</size>";
             else text += "\n<size=70%>" + message + "</size>";
         }
         else if (phase == Phase.Idle)
@@ -866,16 +1232,16 @@ public class RouletteTableGame : MonoBehaviour
             text = "<b>" + message + "</b>";
             if (bets.Count > 0)
                 text += "\n<size=70%>" + string.Join("   ", bets.Select(kv => SpotName(kv.Key) + " <color=#FFD54A>" + kv.Value + "</color>")) + "</size>";
-            text += "\n<size=75%>Bet <color=#FFD54A>" + TotalBet + "</color>     Credits <color=#FFD54A>" + credits + "</color></size>";
+            text += "\n<size=75%>Bet <color=#FFD54A>" + TotalBet + "</color>     Chips in front of you <color=#FFD54A>" + (phase == Phase.Busy ? credits : FreeChipsValue()) + "</color></size>";
         }
         if (history.Count > 0)
             text += "\n<size=60%>Last: " + string.Join(" ", history.Select(h => "<color=" + ColorTag(h) + ">" + h + "</color>")) + "</size>";
-        if (CasinoPlayer.InVR) text = text.Replace("Click", "Select").Replace("click", "select");   // rayon + gachette ou pincement
+        if (CasinoPlayer.InVR) text = text.Replace("Click", "Select").Replace("click", "select");   // ray + trigger or pinch
         if (screen != null) screen.text = text;
         if (zoomText != null) zoomText.text = text;
     }
 
-    // ---------------------------------------------------------------- cadres jaunes
+    // ---------------------------------------------------------------- yellow frames
 
     private class Frame { public Transform root; public Bounds bounds; public bool on; }
 
@@ -883,7 +1249,7 @@ public class RouletteTableGame : MonoBehaviour
     {
         var f = new Frame { root = new GameObject(name).transform };
         f.root.SetParent(transform, false);
-        for (int i = 0; i < 4; i++) Bar(f.root, "Bord_" + i);
+        for (int i = 0; i < 4; i++) Bar(f.root, "Rim_" + i);
         f.root.gameObject.SetActive(false);
         return f;
     }
@@ -900,7 +1266,7 @@ public class RouletteTableGame : MonoBehaviour
         return go;
     }
 
-    // Cadre a plat (dans le repere de la table) autour des objets donnes.
+    // Flat frame (in the table's space) around the given objects.
     private bool ShowFrame(Frame f, List<Renderer> rends, float pad)
     {
         bool any = false;
@@ -932,7 +1298,7 @@ public class RouletteTableGame : MonoBehaviour
 
     private static void Place(Transform t, Vector3 p, Vector3 s) { t.localPosition = p; t.localScale = s; }
 
-    // ================================================================ sons (generes)
+    // ================================================================ sounds (generated)
 
     private void Click() { if (playerChips != null) PlaySound(chipClip, playerChips.position, 0.8f); }
 
@@ -944,7 +1310,7 @@ public class RouletteTableGame : MonoBehaviour
         sfx.PlayOneShot(clip, volume);
     }
 
-    // "toc" de la bille contre les separateurs des cases
+    // "knock" of the ball against the separators of the pockets
     private static AudioClip MakeBallClick()
     {
         const int rate = 44100; int n = rate / 12;
@@ -956,7 +1322,7 @@ public class RouletteTableGame : MonoBehaviour
             float s = Mathf.Sin(2f * Mathf.PI * 4200f * t) * 0.5f + Mathf.Sin(2f * Mathf.PI * 6900f * t) * 0.25f + (float)(rng.NextDouble() - 0.5) * Mathf.Exp(-t * 1500f);
             data[i] = s * Mathf.Exp(-t * 160f) * 0.6f;
         }
-        var clip = AudioClip.Create("Bille", n, 1, rate, false);
+        var clip = AudioClip.Create("Ball", n, 1, rate, false);
         clip.SetData(data, 0);
         return clip;
     }
@@ -978,7 +1344,7 @@ public class RouletteTableGame : MonoBehaviour
                 data[start + i] += s * Mathf.Exp(-t * 90f) * 0.5f;
             }
         }
-        var clip = AudioClip.Create("Jetons", n, 1, rate, false);
+        var clip = AudioClip.Create("Chips", n, 1, rate, false);
         clip.SetData(data, 0);
         return clip;
     }

@@ -8,15 +8,15 @@ using Oculus.Interaction;
 using ithappy.Casino;
 using D = CasinoDecor;
 
-// Menu "Casino/11" : PNJ plus vivants (tenues variees, tete qui suit le joueur, plus de promeneurs),
-// joueurs assis qui jouent seuls a certaines machines, et bouton PLAY pose sur le vrai bouton des machines.
+// Menu "Casino/11": livelier NPCs (varied outfits, head that follows the player, more walkers),
+// seated players playing by themselves at some machines, and the PLAY button placed on the machines' real button.
 public static class CasinoLife
 {
     private const string P = "Assets/ithappy/Casino_Free/Prefabs/Ready_Characters/";
     private const string A = "Assets/ithappy/Casino_Free/Animations/";
-    private static readonly string[] Staff = { "Cashier", "Security", "Vigile", "Hotesse", "Preposee", "Barman" };
+    private static readonly string[] Staff = { "Cashier", "Security", "Guard", "Hostess", "Attendant", "Barman" };
 
-    [MenuItem("Casino/11 - PNJ vivants + vrai bouton des machines", false, 11)]
+    [MenuItem("Casino/11 - Living NPCs + real machine button", false, 11)]
     public static void Run()
     {
         var idle = Load(A + "Animation_Controllers/Idle.anim");
@@ -26,23 +26,23 @@ public static class CasinoLife
 
         int seated = SeatSlotPlayers();
         int buttons = MoveButtonsToConsole();
-        if (GameObject.Find("PNJ_Plus") == null) MoreNpcs(idle, look, call, walk);
+        if (GameObject.Find("More_NPCs") == null) MoreNpcs(idle, look, call, walk);
         int npcs = ConfigureAll();
 
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
-        Debug.Log("[Casino] " + npcs + " PNJ configures, " + seated + " joueurs assis aux machines, " + buttons + " boutons PLAY deplaces. Fais Ctrl+S.");
+        Debug.Log("[Casino] " + npcs + " NPCs set up, " + seated + " players seated at machines, " + buttons + " PLAY buttons moved. Press Ctrl+S.");
     }
 
     private static AnimationClip Load(string path) => AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
 
-    // ------------------------------------------------------------------ tenues et comportements
+    // ------------------------------------------------------------------ outfits and behaviours
     private static int ConfigureAll()
     {
         var all = Object.FindObjectsByType<NpcAnimator>(FindObjectsInactive.Include, FindObjectsSortMode.InstanceID);
         for (int i = 0; i < all.Length; i++)
         {
             var npc = all[i];
-            Undo.RecordObject(npc, "PNJ");
+            Undo.RecordObject(npc, "NPC");
             bool staff = Staff.Any(s => npc.name.Contains(s));
             npc.randomizeSkin = !staff;
             npc.skinSeed = 1000 + i * 7919;
@@ -62,7 +62,7 @@ public static class CasinoLife
         return go;
     }
 
-    // enleve les scripts de controle du pack (3_Actor est un personnage jouable au clavier)
+    // removes the pack's control scripts (3_Actor is a character playable with the keyboard)
     private static void Strip(GameObject go)
     {
         if (PrefabUtility.IsAnyPrefabInstanceRoot(go))
@@ -96,19 +96,19 @@ public static class CasinoLife
 
     private static void MoreNpcs(AnimationClip idle, AnimationClip look, AnimationClip call, AnimationClip walk)
     {
-        var root = new GameObject("PNJ_Plus");
-        Undo.RegisterCreatedObjectUndo(root, "PNJ");
+        var root = new GameObject("More_NPCs");
+        Undo.RegisterCreatedObjectUndo(root, "NPC");
         var t = root.transform;
-        Walker(t, "3_Actor", "Visiteur_Entree", new[] { new Vector3(0.9f, 0f, -8.4f), new Vector3(0.9f, 0f, -2.6f), new Vector3(-0.9f, 0f, -2.6f), new Vector3(-0.9f, 0f, -8.4f) }, walk, look, idle);
-        Walker(t, "209", "Habitue_Bar", new[] { new Vector3(-4.6f, 0f, 3.9f), new Vector3(-4.6f, 0f, 0.3f), new Vector3(-5.15f, 0f, 0.3f) }, walk, idle, look);
-        Walker(t, "200", "Promeneur_Tables", new[] { new Vector3(-1.4f, 0f, 6.5f), new Vector3(1.4f, 0f, 6.5f), new Vector3(1.4f, 0f, 9.8f), new Vector3(-1.4f, 0f, 9.8f) }, walk, look, idle);
-        Walker(t, "3_Actor", "Promeneuse_Salon", new[] { new Vector3(3.6f, 0f, 1.9f), new Vector3(5.8f, 0f, 1.9f), new Vector3(5.8f, 0f, -1.9f) }, walk, look, call);
+        Walker(t, "3_Actor", "Entrance_Visitor", new[] { new Vector3(0.9f, 0f, -8.4f), new Vector3(0.9f, 0f, -2.6f), new Vector3(-0.9f, 0f, -2.6f), new Vector3(-0.9f, 0f, -8.4f) }, walk, look, idle);
+        Walker(t, "209", "Bar_Regular", new[] { new Vector3(-4.6f, 0f, 3.9f), new Vector3(-4.6f, 0f, 0.3f), new Vector3(-5.15f, 0f, 0.3f) }, walk, idle, look);
+        Walker(t, "200", "Tables_Walker", new[] { new Vector3(-1.4f, 0f, 6.5f), new Vector3(1.4f, 0f, 6.5f), new Vector3(1.4f, 0f, 9.8f), new Vector3(-1.4f, 0f, 9.8f) }, walk, look, idle);
+        Walker(t, "3_Actor", "Lounge_Walker", new[] { new Vector3(3.6f, 0f, 1.9f), new Vector3(5.8f, 0f, 1.9f), new Vector3(5.8f, 0f, -1.9f) }, walk, look, call);
         Stander(t, "3_Actor", "Telephone_Hall", new Vector3(2.4f, 0f, -5.7f), -150f, call, idle);
-        Stander(t, "209", "Curieux_Roulette", new Vector3(4.5f, 0f, 7.2f), -15f, look, idle);
+        Stander(t, "209", "Roulette_Onlooker", new Vector3(4.5f, 0f, 7.2f), -15f, look, idle);
         Stander(t, "3_Actor", "Fan_Blackjack", new Vector3(-5.0f, 0f, 7.6f), 40f, idle, look);
     }
 
-    // ------------------------------------------------------------------ joueurs assis aux machines
+    // ------------------------------------------------------------------ players seated at the machines
     private static int SeatSlotPlayers()
     {
         string[] prefabs = { "209", "200", "3_Actor" };
@@ -125,21 +125,21 @@ public static class CasinoLife
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(P + prefabs[seated % prefabs.Length] + ".prefab");
             if (prefab == null) continue;
             var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, point);
-            Undo.RegisterCreatedObjectUndo(go, "Joueur assis");
-            go.name = "Joueur_Assis_" + (seated + 1);
+            Undo.RegisterCreatedObjectUndo(go, "Seated player");
+            go.name = "Seated_Player_" + (seated + 1);
             go.transform.localPosition = Vector3.zero;
             go.transform.localRotation = Quaternion.identity;
             Strip(go);
-            var npc = go.AddComponent<NpcAnimator>();   // seulement pour la tenue et le regard (le pack anime le corps)
+            var npc = go.AddComponent<NpcAnimator>();   // only for the outfit and the gaze (the pack animates the body)
             npc.idleClips = new AnimationClip[0];
-            // la machine joue seule avec ce joueur : on enleve notre bouton PLAY
+            // the machine plays by itself with this player: our PLAY button is removed
             Undo.DestroyObjectImmediate(games[i].gameObject);
             seated++;
         }
         return seated;
     }
 
-    // ------------------------------------------------------------------ bouton PLAY sur la console
+    // ------------------------------------------------------------------ PLAY button on the console
     private static int MoveButtonsToConsole()
     {
         Physics.SyncTransforms();
@@ -148,7 +148,7 @@ public static class CasinoLife
         {
             var machine = game.GetComponentInParent<PresetUVSlotMachine>();
             Transform m = machine != null ? machine.transform : game.transform.parent;
-            var btn = game.transform.Find("Bouton_Play");
+            var btn = game.transform.Find("Play_Button");
             if (m == null || btn == null) continue;
 
             Vector3 f = m.forward; f.y = 0f; f.Normalize();
@@ -176,13 +176,13 @@ public static class CasinoLife
                 break;
             }
 
-            Undo.RecordObject(btn, "Bouton");
+            Undo.RecordObject(btn, "Button");
             float pitch = Mathf.Asin(Mathf.Clamp(normal.y, -1f, 1f)) * Mathf.Rad2Deg;
             btn.rotation = Quaternion.LookRotation(-f) * Quaternion.Euler(pitch, 0f, 0f);
             btn.position = pos + normal * 0.008f;
             Resize(btn.gameObject, 0.11f);
 
-            foreach (var old in btn.GetComponentsInChildren<Transform>(true).Where(c => c.name == "Rayon").ToList())
+            foreach (var old in btn.GetComponentsInChildren<Transform>(true).Where(c => c.name == "Ray").ToList())
                 Undo.DestroyObjectImmediate(old.gameObject);
             CasinoFix3.AddRay(btn.gameObject, game.Play);
             moved++;

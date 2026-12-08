@@ -7,68 +7,68 @@ using UnityEngine.SceneManagement;
 using Oculus.Interaction;
 using Oculus.Interaction.HandGrab;
 
-// Menu "Casino" : installe automatiquement les criteres du projet VR.
+// Menu "Casino": automatically sets up the VR project requirements.
 public static class CasinoSetup
 {
     private const string Root = "Assets/Casino";
     private const string HandGrabTemplateGuid = "6ee61821e0d5b094a8d732834b365b21"; // template ISDK "Add Grab Interaction"
     private const string ChimePath = "Assets/ithappy/Casino_Free/Sound/Callum Donaldson - Casino Tones - Ascending Win Chime.wav";
-    private const string AmbiancePath = Root + "/Audio/Ambiance_Casino.wav";
+    private const string AmbiencePath = Root + "/Audio/Casino_Ambience.wav";
 
     // ------------------------------------------------------------------ 1
-    [MenuItem("Casino/1 - Installer table, jetons, bouton et son", false, 1)]
+    [MenuItem("Casino/1 - Install table, chips, button and sound", false, 1)]
     public static void InstallAll()
     {
-        if (GameObject.Find("Casino_Criteres") != null)
+        if (GameObject.Find("Casino_Requirements") != null)
         {
-            EditorUtility.DisplayDialog("Casino", "Deja installe (objet 'Casino_Criteres' present dans la scene). Supprime-le pour recommencer.", "OK");
+            EditorUtility.DisplayDialog("Casino", "Already installed (object 'Casino_Requirements' present in the scene). Delete it to start again.", "OK");
             return;
         }
 
-        var root = new GameObject("Casino_Criteres");
+        var root = new GameObject("Casino_Requirements");
         Undo.RegisterCreatedObjectUndo(root, "Installation casino");
 
-        // Table de blackjack provisoire
+        // Temporary blackjack table
         const float topY = 0.75f;
         GameObject table = CreateTable(root.transform, new Vector3(0f, 0f, 1.5f));
         Vector3 c = table.transform.position;
 
-        // Jetons grabbables
-        var chips = new GameObject("Jetons");
+        // Grabbable chips
+        var chips = new GameObject("Chips");
         chips.transform.SetParent(root.transform, false);
         Material[] mats =
         {
-            Mat("Jeton_Rouge", new Color(0.80f, 0.10f, 0.10f)),
-            Mat("Jeton_Bleu",  new Color(0.10f, 0.25f, 0.85f)),
-            Mat("Jeton_Vert",  new Color(0.10f, 0.60f, 0.20f)),
-            Mat("Jeton_Noir",  new Color(0.08f, 0.08f, 0.08f)),
-            Mat("Jeton_Blanc", new Color(0.92f, 0.92f, 0.92f)),
+            Mat("Red_Chip", new Color(0.80f, 0.10f, 0.10f)),
+            Mat("Blue_Chip",  new Color(0.10f, 0.25f, 0.85f)),
+            Mat("Green_Chip",  new Color(0.10f, 0.60f, 0.20f)),
+            Mat("Black_Chip",  new Color(0.08f, 0.08f, 0.08f)),
+            Mat("White_Chip", new Color(0.92f, 0.92f, 0.92f)),
         };
         GameObject firstChip = null;
         for (int i = 0; i < mats.Length; i++)
         {
-            var chip = CreateChip("Jeton_" + (i + 1), mats[i], chips.transform,
+            var chip = CreateChip("Chip_" + (i + 1), mats[i], chips.transform,
                 c + new Vector3(-0.30f + i * 0.12f, topY + 0.02f, -0.22f));
             if (firstChip == null) firstChip = chip;
         }
-        GameObject chipPrefab = PrefabUtility.SaveAsPrefabAsset(firstChip, Root + "/Prefabs/Jeton.prefab");
+        GameObject chipPrefab = PrefabUtility.SaveAsPrefabAsset(firstChip, Root + "/Prefabs/Chip.prefab");
 
-        // Bouton poke
+        // Poke button
         CreatePokeButton(root.transform, c + new Vector3(0.55f, topY + 0.06f, -0.28f), chipPrefab, c + new Vector3(0f, topY + 0.15f, -0.1f));
 
-        // Enceinte d'ambiance (audio spatial)
+        // Ambience speaker (spatial audio)
         CreateSpeaker(root.transform, new Vector3(-6.8f, 0.25f, 4.3f));
 
-        // Plugin de spatialisation Meta
+        // Meta spatializer plugin
         SetSpatializer();
 
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
         Selection.activeGameObject = root;
-        Debug.Log("[Casino] Installation terminee. Fais Ctrl+S puis teste dans le casque.");
+        Debug.Log("[Casino] Setup done. Press Ctrl+S then test in the headset.");
     }
 
     // ------------------------------------------------------------------ 2
-    [MenuItem("Casino/2 - Rendre la selection grabbable", false, 2)]
+    [MenuItem("Casino/2 - Make the selection grabbable", false, 2)]
     public static void MakeSelectionGrabbable()
     {
         foreach (var go in Selection.gameObjects)
@@ -87,24 +87,24 @@ public static class CasinoSetup
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
     }
 
-    [MenuItem("Casino/2 - Rendre la selection grabbable", true)]
+    [MenuItem("Casino/2 - Make the selection grabbable", true)]
     private static bool ValidateGrabbable() => Selection.gameObjects.Length > 0;
 
     // ------------------------------------------------------------------ 3
-    [MenuItem("Casino/3 - Teleportation sur le sol", false, 3)]
+    [MenuItem("Casino/3 - Teleportation on the floor", false, 3)]
     public static void TeleportFloor()
     {
         var floor = GameObject.Find("Plane");
         if (floor == null)
         {
-            EditorUtility.DisplayDialog("Casino", "Je ne trouve pas d'objet 'Plane' (le sol). Selectionne ton sol puis fais clic droit > Interaction SDK > Add Teleport Interaction.", "OK");
+            EditorUtility.DisplayDialog("Casino", "No 'Plane' object found (the floor). Select your floor then right click > Interaction SDK > Add Teleport Interaction.", "OK");
             return;
         }
         Selection.activeGameObject = floor;
         EditorApplication.delayCall += () =>
         {
             if (!EditorApplication.ExecuteMenuItem("GameObject/Interaction SDK/Add Teleport Interaction"))
-                EditorUtility.DisplayDialog("Casino", "Le sol est selectionne : fais clic droit dessus > Interaction SDK > Add Teleport Interaction.", "OK");
+                EditorUtility.DisplayDialog("Casino", "The floor is selected: right click on it > Interaction SDK > Add Teleport Interaction.", "OK");
         };
     }
 
@@ -116,18 +116,18 @@ public static class CasinoSetup
         table.transform.position = pos;
 
         var top = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        top.name = "Plateau";
+        top.name = "Tabletop";
         top.transform.SetParent(table.transform, false);
         top.transform.localPosition = new Vector3(0f, 0.73f, 0f);
         top.transform.localScale = new Vector3(1.6f, 0.04f, 0.8f);
-        top.GetComponent<MeshRenderer>().sharedMaterial = Mat("Tapis_Vert", new Color(0.05f, 0.35f, 0.15f));
+        top.GetComponent<MeshRenderer>().sharedMaterial = Mat("Green_Carpet", new Color(0.05f, 0.35f, 0.15f));
 
         var leg = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        leg.name = "Pied";
+        leg.name = "Leg";
         leg.transform.SetParent(table.transform, false);
         leg.transform.localPosition = new Vector3(0f, 0.355f, 0f);
         leg.transform.localScale = new Vector3(0.3f, 0.71f, 0.3f);
-        leg.GetComponent<MeshRenderer>().sharedMaterial = Mat("Bois", new Color(0.30f, 0.17f, 0.08f));
+        leg.GetComponent<MeshRenderer>().sharedMaterial = Mat("Wood", new Color(0.30f, 0.17f, 0.08f));
         return table;
     }
 
@@ -151,7 +151,7 @@ public static class CasinoSetup
         return go;
     }
 
-    // Equivalent du Quick Action "Add Grab Interaction" de l'Interaction SDK
+    // Same as the Interaction SDK's Quick Action "Add Grab Interaction"
     internal static void MakeGrabbable(GameObject target, Rigidbody rb)
     {
         var grabbable = target.GetComponent<Grabbable>();
@@ -164,7 +164,7 @@ public static class CasinoSetup
         var template = AssetDatabase.LoadAssetAtPath<GameObject>(path);
         if (template == null)
         {
-            Debug.LogError("[Casino] Template de grab introuvable. Utilise clic droit > Interaction SDK > Add Grab Interaction sur " + target.name);
+            Debug.LogError("[Casino] Grab template not found. Use right click > Interaction SDK > Add Grab Interaction on " + target.name);
             return;
         }
         var inst = (GameObject)PrefabUtility.InstantiatePrefab(template, target.transform);
@@ -198,20 +198,20 @@ public static class CasinoSetup
         var prefab = prefabPath != null ? AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath) : null;
         if (prefab == null)
         {
-            Debug.LogError("[Casino] Prefab de bouton poke introuvable dans l'Interaction SDK.");
+            Debug.LogError("[Casino] Poke button prefab not found in the Interaction SDK.");
             return;
         }
 
         var btn = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
-        btn.name = "Bouton_Distribuer";
+        btn.name = "Deal_Button";
         btn.transform.position = pos;
-        btn.transform.rotation = Quaternion.Euler(45f, 0f, 0f); // incline vers le joueur
+        btn.transform.rotation = Quaternion.Euler(45f, 0f, 0f); // tilted towards the player
 
-        var spawn = new GameObject("PointApparition_Jeton");
+        var spawn = new GameObject("SpawnPoint_Chip");
         spawn.transform.SetParent(parent, false);
         spawn.transform.position = spawnPos;
 
-        // Son spatial du bouton
+        // Spatial sound of the button
         var src = Undo.AddComponent<AudioSource>(btn);
         src.clip = AssetDatabase.LoadAssetAtPath<AudioClip>(ChimePath);
         var spatial = Undo.AddComponent<SpatialAudioSource>(btn);
@@ -220,7 +220,7 @@ public static class CasinoSetup
         so.FindProperty("playOnStart").boolValue = false;
         so.ApplyModifiedProperties();
 
-        // Logique du bouton
+        // Button logic
         var cb = Undo.AddComponent<CasinoButton>(btn);
         var cso = new SerializedObject(cb);
         cso.FindProperty("audioSource").objectReferenceValue = src;
@@ -232,7 +232,7 @@ public static class CasinoSetup
         var poke = btn.GetComponentInChildren<PokeInteractable>(true);
         if (poke == null)
         {
-            Debug.LogError("[Casino] Pas de PokeInteractable dans le bouton.");
+            Debug.LogError("[Casino] No PokeInteractable in the button.");
             return;
         }
         var wrapper = Undo.AddComponent<InteractableUnityEventWrapper>(btn);
@@ -244,14 +244,14 @@ public static class CasinoSetup
     private static void CreateSpeaker(Transform parent, Vector3 pos)
     {
         var sp = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        sp.name = "Enceinte_Ambiance";
+        sp.name = "Ambience_Speaker";
         sp.transform.SetParent(parent, false);
         sp.transform.position = pos;
         sp.transform.localScale = new Vector3(0.3f, 0.5f, 0.3f);
-        sp.GetComponent<MeshRenderer>().sharedMaterial = Mat("Enceinte", new Color(0.05f, 0.05f, 0.05f));
+        sp.GetComponent<MeshRenderer>().sharedMaterial = Mat("Speaker", new Color(0.05f, 0.05f, 0.05f));
 
         var src = sp.AddComponent<AudioSource>();
-        src.clip = AssetDatabase.LoadAssetAtPath<AudioClip>(AmbiancePath);
+        src.clip = AssetDatabase.LoadAssetAtPath<AudioClip>(AmbiencePath);
         src.volume = 0.7f;
         var spatial = sp.AddComponent<SpatialAudioSource>();
         var so = new SerializedObject(spatial);
@@ -272,7 +272,7 @@ public static class CasinoSetup
         }
         else
         {
-            Debug.LogWarning("[Casino] Plugin de spatialisation Meta introuvable. Plugins dispo : " + string.Join(", ", names));
+            Debug.LogWarning("[Casino] Meta spatializer plugin not found. Available plugins: " + string.Join(", ", names));
         }
     }
 
