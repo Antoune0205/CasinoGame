@@ -5,8 +5,9 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 // VR: gives the player the same height as the casino's characters (dealers, barman, guests).
-// The headset reports the real eye height of the person (and it is wrong if they play seated,
-// or if the Quest floor is badly set). The game measures the eye height of the characters in the scene,
+// The headset reports the real eye height of the person, and it is wrong if they play seated,
+// if the Quest floor (Guardian) is badly set, or if the headset runs in "eye level" mode (with Quest Link
+// for instance): then the eyes end up at the floor, the NPCs look like giants and the texts float around. The game measures the eye height of the characters in the scene,
 // then shifts the player with the Meta locomotor's HeightOffset so that their eyes match it.
 // Done a few seconds after each scene loads, and each time the player stands up from a table.
 // Nothing to set up: it starts by itself. No effect in desktop test mode.
@@ -41,14 +42,26 @@ public class PlayerHeight : MonoBehaviour
         StartCoroutine(CalibrateLater());
     }
 
-    // waits for the headset tracking to be ready (the eye height is 0 during the first frames)
+    // asks for "floor level" tracking, then calibrates several times during the first seconds
+    // (the headset pose is not valid during the first frames, and the Quest may recenter at start)
     private IEnumerator CalibrateLater()
     {
-        for (int i = 0; i < 10; i++)
+        RequestFloorOrigin();
+        int done = 0;
+        for (int i = 0; i < 20 && done < 4; i++)
         {
             yield return new WaitForSeconds(1f);
-            if (Calibrate()) yield break;
+            if (Calibrate()) done++;
         }
+    }
+
+    private static void RequestFloorOrigin()
+    {
+        var inputs = new List<UnityEngine.XR.XRInputSubsystem>();
+        SubsystemManager.GetSubsystems(inputs);
+        foreach (var s in inputs)
+            if ((s.GetSupportedTrackingOriginModes() & UnityEngine.XR.TrackingOriginModeFlags.Floor) != 0)
+                s.TrySetTrackingOriginMode(UnityEngine.XR.TrackingOriginModeFlags.Floor);
     }
 
     public static bool Calibrate()
@@ -56,16 +69,20 @@ public class PlayerHeight : MonoBehaviour
         if (!CasinoPlayer.InVR || CasinoPlayer.Seated) return false;
         var rig = FindAnyObjectByType<OVRCameraRig>();
         var loco = FindAnyObjectByType<FirstPersonLocomotor>();
-        if (rig == null || loco == null || rig.centerEyeAnchor == null || rig.trackingSpace == null) return false;
+        if (rig == null || rig.centerEyeAnchor == null || rig.trackingSpace == null) return false;
 
-        // real eye height of the person, above the floor of the tracking space
+        // eye height given by the headset, above the floor of the tracking space
+        // (about 0 in "eye level" mode, the real height in "floor level" mode)
+        Vector3 local = rig.centerEyeAnchor.localPosition;
+        if (local == Vector3.zero) return false;   // no headset pose yet
         float real = rig.trackingSpace.InverseTransformPoint(rig.centerEyeAnchor.position).y;
-        if (real < 0.4f) return false;   // tracking not ready yet
 
         if (sceneEye < 0f) sceneEye = MeasureCharacters();
-        loco.HeightOffset = Mathf.Clamp(sceneEye - real, -0.6f, 0.9f);
+        float offset = Mathf.Clamp(sceneEye - real, -0.8f, 2.2f);
+        if (loco != null) loco.HeightOffset = offset;
+        else rig.trackingSpace.localPosition = new Vector3(0f, offset, 0f);   // no Meta locomotor: lift the tracking space
         Debug.Log("[PlayerHeight] real eyes " + real.ToString("0.00") + " m, characters' eyes " + sceneEye.ToString("0.00")
-                  + " m, offset " + loco.HeightOffset.ToString("0.00") + " m");
+                  + " m, offset " + offset.ToString("0.00") + " m");
         return true;
     }
 
