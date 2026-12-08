@@ -40,14 +40,51 @@ public class DesktopTestController : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Init()
     {
-        if (!Enabled || XRSettings.isDeviceActive) return;   // headset active -> do nothing
+        if (!Enabled) return;
         var go = new GameObject("[DesktopTestController]");
         DontDestroyOnLoad(go);
         go.AddComponent<DesktopTestController>();
     }
 
-    private void Awake()
+    // With OpenXR (Quest Link / Air Link / XR Simulator) the headset only becomes "active" a few frames
+    // after Play starts: checking at the very first frame wrongly concluded "no headset" and the keyboard
+    // camera replaced the VR one (VR buttons and hands then did nothing). So: wait, then decide.
+    private const float HeadsetWait = 2f;
+    private bool ready;
+
+    public static bool HeadsetActive()
     {
+        if (XRSettings.isDeviceActive) return true;
+        var displays = new List<XRDisplaySubsystem>();
+        SubsystemManager.GetSubsystems(displays);
+        foreach (var d in displays) if (d.running) return true;
+        return false;
+    }
+
+    private System.Collections.IEnumerator Start()
+    {
+        float until = Time.realtimeSinceStartup + HeadsetWait;
+        while (Time.realtimeSinceStartup < until)
+        {
+            if (HeadsetActive()) { Destroy(gameObject); yield break; }   // VR: leave the Meta rig alone
+            yield return null;
+        }
+        Setup();
+    }
+
+    // Headset connected while already in keyboard mode: give the scene back to the VR rig.
+    private void ReleaseToHeadset()
+    {
+        foreach (var b in disabled) if (b != null) b.enabled = true;
+        disabled.Clear();
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+        Destroy(gameObject);
+    }
+
+    private void Setup()
+    {
+        ready = true;
         cam = gameObject.AddComponent<Camera>();
         cam.nearClipPlane = 0.05f;
         cam.fieldOfView = 75f;   // wider, closer to a VR headset
@@ -145,6 +182,8 @@ public class DesktopTestController : MonoBehaviour
 
     private void Update()
     {
+        if (!ready) return;
+        if (Time.frameCount % 30 == 0 && HeadsetActive()) { ReleaseToHeadset(); return; }
         var kb = Keyboard.current;
         var mouse = Mouse.current;
         if (takeOverIn > 0 && --takeOverIn == 0) TakeOverScene();
@@ -324,6 +363,7 @@ public class DesktopTestController : MonoBehaviour
 
     private void OnGUI()
     {
+        if (!ready) return;
         if (Cursor.lockState == CursorLockMode.Locked)
         {
             float cx = Screen.width / 2f, cy = Screen.height / 2f;

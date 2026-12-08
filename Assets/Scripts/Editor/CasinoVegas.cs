@@ -805,7 +805,7 @@ public static class CasinoVegas
         else Debug.LogWarning("[Casino] Pas de zone de teleportation a copier : le parvis n'est accessible qu'a pied.");
 
         // on arrive dehors, face au casino
-        var rig = GameObject.Find("OVRCameraRig");
+        var rig = Object.FindAnyObjectByType<OVRCameraRig>()?.gameObject;   // Building Block "Camera Rig" ou ancien rig
         if (rig != null)
         {
             Undo.RecordObject(rig.transform, "Spawn");
