@@ -85,7 +85,7 @@ public class SlotScreen : MonoBehaviour
         AimFeedCamera(game);
         if (game.SeatEyes != null) CasinoPlayer.Sit(game.SeatEyes);
         bool desktopTest = GameObject.Find("[DesktopTestController]") != null;
-        if (XRSettings.isDeviceActive && !desktopTest) StartCoroutine(FitToHead());
+        if (CasinoPlayer.InVR && !desktopTest) StartCoroutine(FitToHead());
 
         while (betIndex > 0 && Bets[betIndex] > CasinoBank.Credits) betIndex--;
         if (CasinoBank.Credits <= 0) Say(NoChips);
@@ -143,10 +143,10 @@ public class SlotScreen : MonoBehaviour
     private IEnumerator FitToHead()
     {
         yield return null;
-        var cam = Camera.main;
-        if (cam == null) yield break;
+        var head = CasinoPlayer.Head();
+        if (head == null) yield break;
         Vector3 p = transform.position;
-        p.y = Mathf.Clamp(cam.transform.position.y - 0.18f, 0.95f, 1.6f);
+        p.y = Mathf.Clamp(head.position.y - 0.18f, 0.95f, 1.6f);
         transform.position = p;
     }
 

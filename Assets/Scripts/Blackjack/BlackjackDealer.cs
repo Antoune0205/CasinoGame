@@ -97,9 +97,8 @@ public class BlackjackDealer : MonoBehaviour
 
     private static Vector3 PlayerHead()
     {
-        Camera best = null;
-        foreach (var c in Camera.allCameras) if (best == null || c.depth > best.depth) best = c;
-        return best != null ? best.transform.position : Vector3.up * 1.2f;
+        var head = CasinoPlayer.Head();
+        return head != null ? head.position : Vector3.up * 1.2f;
     }
 
     private void OnAnimatorIK(int layer)

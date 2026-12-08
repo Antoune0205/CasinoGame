@@ -173,11 +173,11 @@ public class RouletteTableGame : MonoBehaviour
         {
             new Step("<b>Welcome to Roulette!</b>\nThe dealer spins the wheel and throws a ball.\nGuess where it stops: <b>37 pockets, 0 to 36</b>.", "NEXT"),
             new Step("This is the <b>betting layout</b>. Each number is <b>red</b> or <b>black</b>,\nthe <b>0</b> is green. Your chips go on these boxes.", "NEXT", null, "layout"),
-            new Step("Let's place a bet. Press <b>BET</b>:\nyou will see the whole layout from above.", "BET"),
+            new Step((CasinoPlayer.InVR ? "Let's place a bet. Press <b>BET</b>,\nthen aim at the layout with your ray." : "Let's place a bet. Press <b>BET</b>:\nyou will see the whole layout from above."), "BET"),
             new Step("<b>Click the exact box</b> you want to bet on.\nThe easiest bet is the color: click <b>RED</b>.", "CELL_RED"),
             new Step("Now choose <b>how much</b>. Each chip button adds to this box\n(press it several times). Add a <b>" + chip.Substring(1) + "</b> chip.", chip),
             new Step("Your chips are on RED. Press <b>OK</b> to confirm.\nAfter that you can click other boxes to add more bets.", "OK"),
-            new Step("Press <b>SPIN</b>: the view flies above the wheel\nso you can watch where the ball lands!", "SPIN", "resolved"),
+            new Step((CasinoPlayer.InVR ? "Press <b>SPIN</b>, then look at the wheel\nto watch where the ball lands!" : "Press <b>SPIN</b>: the view flies above the wheel\nso you can watch where the ball lands!"), "SPIN", "resolved"),
             new Step("The ball stopped on <b><color=#FF4D4D>32 RED</color></b>: <b>you win!</b>\nRED pays <b>1:1</b>: you get your bet back plus the same amount.\nThe gold marker (the <i>dolly</i>) shows the winning number.", "NEXT"),
             new Step("<b>Payouts</b>\nRED / BLACK, EVEN / ODD, 1-18 / 19-36 pay <b>1:1</b>.\nA dozen (1st, 2nd, 3rd 12) pays <b>2:1</b>.\nOne number pays <b>35:1</b>! On <b>0</b>, all other bets lose.", "NEXT"),
             new Step("<b>Tutorial complete!</b>\nBET to click your boxes, SPIN to play, REBET to repeat your bets,\nRULES to see this again, LEAVE to stand up.", "NEXT"),
@@ -259,20 +259,9 @@ public class RouletteTableGame : MonoBehaviour
 
     private void LateUpdate()
     {
-        // le numero gagnant se tourne toujours vers le joueur
+        // le numero gagnant se tourne doucement vers le joueur (en restant droit)
         if (resultBadge == null) return;
-        Camera cam = PlayerCamera();
-        if (cam == null) return;
-        Transform badge = resultBadge.transform.parent != null ? resultBadge.transform.parent : resultBadge.transform;
-        Vector3 d = badge.position - cam.transform.position;
-        if (d.sqrMagnitude > 1e-4f) badge.rotation = Quaternion.LookRotation(d);
-    }
-
-    private static Camera PlayerCamera()
-    {
-        Camera best = null;
-        foreach (var c in Camera.allCameras) if (best == null || c.depth > best.depth) best = c;
-        return best;
+        CasinoPlayer.FaceHead(resultBadge.transform.parent != null ? resultBadge.transform.parent : resultBadge.transform);
     }
 
     private static Vector3 BallPos(float angle, float r, float h) => Quaternion.Euler(0f, angle, 0f) * new Vector3(0f, h, r);
@@ -283,6 +272,9 @@ public class RouletteTableGame : MonoBehaviour
     private void GoView(Transform to, bool instant = false)
     {
         if (to == null || !CasinoPlayer.Seated) { currentView = to != null ? to : currentView; return; }
+        // VR : jamais de camera qui vole (le decor bougerait autour du joueur) : on reste sur le siege,
+        // le tapis se vise au rayon et la roue se regarde depuis la place.
+        if (CasinoPlayer.InVR) { currentView = to; RefreshZoom(); return; }
         if (viewMove != null) StopCoroutine(viewMove);
         viewMove = null;
         if (instant || currentView == null) { currentView = to; CasinoPlayer.Sit(to); RefreshZoom(); return; }
@@ -308,7 +300,7 @@ public class RouletteTableGame : MonoBehaviour
 
     private void RefreshZoom()
     {
-        if (zoomText != null) zoomText.gameObject.SetActive(CasinoPlayer.Seated && currentView != seatEyes && currentView != null);
+        if (zoomText != null) zoomText.gameObject.SetActive(!CasinoPlayer.InVR && CasinoPlayer.Seated && currentView != seatEyes && currentView != null);
     }
 
     // ================================================================ boutons et cases
@@ -878,6 +870,7 @@ public class RouletteTableGame : MonoBehaviour
         }
         if (history.Count > 0)
             text += "\n<size=60%>Last: " + string.Join(" ", history.Select(h => "<color=" + ColorTag(h) + ">" + h + "</color>")) + "</size>";
+        if (CasinoPlayer.InVR) text = text.Replace("Click", "Select").Replace("click", "select");   // rayon + gachette ou pincement
         if (screen != null) screen.text = text;
         if (zoomText != null) zoomText.text = text;
     }

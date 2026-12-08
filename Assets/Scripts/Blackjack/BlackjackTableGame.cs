@@ -166,23 +166,9 @@ public class BlackjackTableGame : MonoBehaviour
 
     private void LateUpdate()
     {
-        // les totaux se tournent toujours vers le joueur
-        Camera cam = PlayerCamera();
-        if (cam == null) return;
+        // les totaux se tournent doucement vers le joueur (en restant droits)
         foreach (var t in new[] { playerTotal, dealerTotal })
-        {
-            if (t == null) continue;
-            Transform badge = BadgeOf(t);
-            Vector3 d = badge.position - cam.transform.position;
-            if (d.sqrMagnitude > 1e-4f) badge.rotation = Quaternion.LookRotation(d);
-        }
-    }
-
-    private static Camera PlayerCamera()
-    {
-        Camera best = null;
-        foreach (var c in Camera.allCameras) if (best == null || c.depth > best.depth) best = c;
-        return best;
+            if (t != null) CasinoPlayer.FaceHead(BadgeOf(t));
     }
 
     // ================================================================ boutons
