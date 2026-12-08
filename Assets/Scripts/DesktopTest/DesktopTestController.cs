@@ -144,6 +144,19 @@ public class DesktopTestController : MonoBehaviour
     private void Click(Vector2 screenPos)
     {
         Ray ray = cam.ScreenPointToRay(screenPos);
+
+        // Zone cliquable au rayon (ex. case de la roulette) directement sous le curseur : comme un clic au rayon VR.
+        if (Physics.Raycast(ray, out RaycastHit direct, 100f, ~0, QueryTriggerInteraction.Collide))
+        {
+            var rw = direct.collider.GetComponent<InteractableUnityEventWrapper>();
+            if (rw != null && rw.GetComponent<RayInteractable>() != null && rw.transform.parent != null && rw.name.StartsWith("Spot_"))
+            {
+                rw.WhenSelect.Invoke();
+                rw.WhenUnselect.Invoke();
+                Report("Pressed " + rw.name);
+                return;
+            }
+        }
         float maxDist = Physics.Raycast(ray, out RaycastHit hit, 100f) ? hit.distance + 0.5f : 100f;
 
         Component best = null;
