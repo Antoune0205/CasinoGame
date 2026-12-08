@@ -89,11 +89,11 @@ public class SlotScreen : MonoBehaviour
 
         while (betIndex > 0 && Bets[betIndex] > CasinoBank.Credits) betIndex--;
         if (CasinoBank.Credits <= 0) Say(NoChips);
-        else Say("PRESS\n<color=#FFD24A>SPIN</color>");
+        else Say("PRESS <color=#FFD24A>SPIN</color>");
         Refresh();
     }
 
-    private const string NoChips = "<color=#FF5050>NO CHIPS!</color>\n<size=70%>Buy chips at the ATM</size>";
+    private const string NoChips = "<color=#FF5050>NO CHIPS!</color> <size=70%>Buy chips at the ATM</size>";
 
     // Camera qui filme l'ecran de la machine (rouleaux + panneau du haut), placee juste devant.
     private void AimFeedCamera(SlotMachinePlay game)
@@ -117,26 +117,56 @@ public class SlotScreen : MonoBehaviour
         if (!any) return;
 
         var btn = game.transform.Find("Bouton_Play");
-        float bottom = btn != null ? btn.position.y + 0.06f : b.min.y + b.size.y * 0.45f;
-        float top = b.max.y;
-        float halfW = 0f, front = 0f;
-        Vector3 c = b.center;
-        float lateral = Vector3.Dot(c - m.position, right);   // le pivot du modele n'est pas toujours au milieu
+        float edge = btn != null ? Vector3.Dot(btn.position - m.position, f) + 0.05f : 0.5f;
+        float aspect = feedCam.targetTexture != null ? (float)feedCam.targetTexture.width / feedCam.targetTexture.height : 1.4f;
+
+        // zone filmee : l'ecran des rouleaux seulement (pas le reste de la machine)
+        Bounds zone;
+        if (!ReelsBounds(m, out zone))
+        {
+            // machine sans rouleaux du pack : toute la facade au-dessus de la console
+            float bottom = btn != null ? btn.position.y + 0.06f : b.min.y + b.size.y * 0.45f;
+            zone = new Bounds(new Vector3(b.center.x, (b.max.y + bottom) / 2f, b.center.z), new Vector3(b.size.x, b.max.y - bottom, b.size.z));
+        }
+        Vector3 c = zone.center;
+        float lateral = Vector3.Dot(c - m.position, right);
+        float halfW = 0f;
         for (int i = 0; i < 8; i++)
         {
-            Vector3 corner = c + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+            Vector3 corner = c + Vector3.Scale(zone.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
             halfW = Mathf.Max(halfW, Mathf.Abs(Vector3.Dot(corner - m.position, right) - lateral));
-            front = Mathf.Max(front, Vector3.Dot(corner - m.position, f));
         }
-        float edge = btn != null ? Vector3.Dot(btn.position - m.position, f) + 0.05f : front;
-        Vector3 basePos = new Vector3(m.position.x, (top + bottom) / 2f, m.position.z) + right * lateral;
+        float halfH = zone.extents.y;
+        halfW *= 1.06f; halfH *= 1.06f;                        // petite marge
+        float centerY = c.y;
+        if (halfW / halfH > aspect) { float newH = halfW / aspect; centerY += newH - halfH; halfH = newH; }   // on montre un peu du bandeau du haut
+        else halfW = halfH * aspect;
+
+        Vector3 basePos = new Vector3(m.position.x, centerY, m.position.z) + right * lateral;
         feedCam.transform.SetPositionAndRotation(basePos + f * edge, Quaternion.LookRotation(-f));
-        float aspect = feedCam.targetTexture != null ? (float)feedCam.targetTexture.width / feedCam.targetTexture.height : 0.75f;
         feedCam.orthographic = true;
-        feedCam.orthographicSize = Mathf.Max((top - bottom) / 2f, halfW / aspect) * 0.97f;
+        feedCam.orthographicSize = halfH;
         feedCam.nearClipPlane = 0.01f;
         feedCam.farClipPlane = edge + 1.5f;
         feedCam.enabled = true;
+    }
+
+    // Rouleaux du pack (PresetUVSlotMachine.reels[].renderer) : c'est "l'ecran" de la machine.
+    private static bool ReelsBounds(Transform m, out Bounds bounds)
+    {
+        bounds = default;
+        var machine = m.GetComponent<PresetUVSlotMachine>();
+        if (machine == null) return false;
+        var field = typeof(PresetUVSlotMachine).GetField("reels", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var reels = field != null ? field.GetValue(machine) as PresetUVSlotMachine.ReelSettings[] : null;
+        if (reels == null) return false;
+        bool any = false;
+        foreach (var r in reels)
+        {
+            if (r == null || r.renderer == null) continue;
+            if (!any) { bounds = r.renderer.bounds; any = true; } else bounds.Encapsulate(r.renderer.bounds);
+        }
+        return any;
     }
 
     // VR : l'ecran se met a la hauteur reelle de la tete.
@@ -172,7 +202,7 @@ public class SlotScreen : MonoBehaviour
             Debug.Log("[Casino] SPIN refuse : mise " + bet + " $, jetons " + CasinoBank.Credits + " $ (acheter des jetons a l'ATM)");
             audioSrc.PlayOneShot(noMoney);
             msgPulse = 1.5f;
-            Say(CasinoBank.Credits <= 0 ? NoChips : "<color=#FF5050>NOT ENOUGH\nCHIPS</color>\n<size=70%>Lower your bet</size>");
+            Say(CasinoBank.Credits <= 0 ? NoChips : "<color=#FF5050>NOT ENOUGH CHIPS</color>\n<size=70%>Lower your bet</size>");
             return;
         }
 
@@ -184,7 +214,7 @@ public class SlotScreen : MonoBehaviour
     private IEnumerator SpinRoutine(bool win, int bet)
     {
         spinning = true;
-        Say("GOOD\nLUCK!");
+        Say("GOOD LUCK!");
         Refresh();
         current.SpinMachine(win);
         var machine = current.GetComponentInParent<PresetUVSlotMachine>();
@@ -286,9 +316,9 @@ public class SlotScreen : MonoBehaviour
     {
         if (chips == null) return;
         int bet = Bets[betIndex];
-        chips.text = "CHIPS\n<size=140%><color=#7CFC7C>" + CasinoBank.Credits + " $</color></size>";
-        betText.text = "BET\n<size=140%><color=#FFD24A>" + bet + " $</color></size>";
-        meterLabel.text = lossStreak >= guaranteedAfter ? "<color=#FFD24A>LUCKY METER\nFULL!</color>" : "LUCKY METER";
+        chips.text = "CHIPS <color=#7CFC7C>" + CasinoBank.Credits + " $</color>";
+        betText.text = "BET <color=#FFD24A>" + bet + " $</color>";
+        meterLabel.text = lossStreak >= guaranteedAfter ? "<color=#FFD24A>LUCKY METER FULL!</color>" : "LUCKY METER";
         if (spinLabel != null)
             spinLabel.text = CasinoBank.Credits >= bet ? "<color=#FFD24A>SPIN</color>" : "<color=#FF5050>NO CHIPS</color>";
     }

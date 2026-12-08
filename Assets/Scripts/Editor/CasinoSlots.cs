@@ -289,19 +289,19 @@ public static class CasinoSlots
             Bulb(lights, k++, new Vector3(W / 2f, y, -0.018f), bulbMat);
         }
 
-        // la vraie interface de la machine, filmee en direct par une camera (render texture)
-        var rt = AssetDatabase.LoadAssetAtPath<RenderTexture>(MatDir + "Ecran_Machine_Direct.renderTexture");
+        // la vraie interface de la machine (l'ecran des rouleaux), filmee en direct par une camera
+        var rt = AssetDatabase.LoadAssetAtPath<RenderTexture>(MatDir + "Ecran_Machine_Rouleaux.renderTexture");
         if (rt == null)
         {
-            rt = new RenderTexture(768, 1024, 24) { name = "Ecran_Machine_Direct", antiAliasing = 2 };
-            AssetDatabase.CreateAsset(rt, MatDir + "Ecran_Machine_Direct.renderTexture");
+            rt = new RenderTexture(1024, 720, 24) { name = "Ecran_Machine_Rouleaux", antiAliasing = 2 };
+            AssetDatabase.CreateAsset(rt, MatDir + "Ecran_Machine_Rouleaux.renderTexture");
         }
         var feedMat = Unlit("Ecran_Machine_Direct", Color.white);
         feedMat.SetTexture("_BaseMap", rt);
         EditorUtility.SetDirty(feedMat);
-        const float feedH = 0.5f;
-        float feedW = feedH * rt.width / rt.height;
-        const float feedY = 0.06f;
+        const float feedW = 0.7f;
+        float feedH = feedW * rt.height / rt.width;          // ~0.49
+        const float feedY = 0.02f;
         Quad(v, "Interface_Machine", new Vector3(0f, feedY, 0.006f), new Vector2(feedW, feedH), feedMat);
         Cube(v, "Bord_Ecran_Haut", new Vector3(0f, feedY + feedH / 2f, -0.004f), new Vector3(feedW + 0.024f, 0.012f, 0.012f), gold);
         Cube(v, "Bord_Ecran_Bas", new Vector3(0f, feedY - feedH / 2f, -0.004f), new Vector3(feedW + 0.024f, 0.012f, 0.012f), gold);
@@ -313,32 +313,35 @@ public static class CasinoSlots
         var cam = camGo.AddComponent<Camera>();
         cam.targetTexture = rt;
         cam.orthographic = true;
-        cam.orthographicSize = 0.4f;
+        cam.orthographicSize = 0.2f;
         cam.clearFlags = CameraClearFlags.SolidColor;
         cam.backgroundColor = Color.black;
         cam.depth = -10;
         cam.enabled = false;
 
-        // colonne gauche : jetons et mise ; colonne droite : message et jauge de chance
-        float colX = feedW / 2f + (W / 2f - feedW / 2f) / 2f;
-        Txt(v, "Jetons", "CHIPS\n0 $", new Vector3(-colX, 0.2f, -0.012f), 0.3f, new Vector2(0.18f, 0.1f), Color.white);
-        Txt(v, "Mise", "BET\n10 $", new Vector3(-colX, 0.0f, -0.012f), 0.3f, new Vector2(0.18f, 0.1f), Color.white);
-        Txt(v, "Titre_Gauche", "<color=#FFD24A>LUCKY</color>\n<color=#FF4FD8>SLOTS</color>", new Vector3(-colX, -0.15f, -0.012f), 0.28f, new Vector2(0.18f, 0.1f), Color.white);
-        var msg = Txt(v, "Message", "PRESS\nSPIN", new Vector3(colX, 0.15f, -0.012f), 0.32f, new Vector2(0.18f, 0.2f), Color.white);
-        msg.textWrappingMode = TextWrappingModes.Normal;
-        Txt(v, "Chance_Texte", "LUCKY METER", new Vector3(colX, -0.07f, -0.012f), 0.2f, new Vector2(0.18f, 0.06f), new Color(0.8f, 0.8f, 0.9f));
+        // bandeau du haut : jetons a gauche, jauge de chance au milieu, mise a droite
+        float topY = feedY + feedH / 2f + 0.042f;
+        Txt(v, "Jetons", "CHIPS 0 $", new Vector3(-0.24f, topY, -0.012f), 0.3f, new Vector2(0.28f, 0.05f), Color.white);
+        Txt(v, "Mise", "BET 10 $", new Vector3(0.24f, topY, -0.012f), 0.3f, new Vector2(0.28f, 0.05f), Color.white);
+        Txt(v, "Chance_Texte", "LUCKY METER", new Vector3(0f, topY + 0.014f, -0.012f), 0.15f, new Vector2(0.18f, 0.03f), new Color(0.8f, 0.8f, 0.9f));
         var meter = new GameObject("Chance").transform;
         meter.SetParent(v, false);
         for (int i = 0; i < 4; i++)
-            Quad(meter, "Case_" + i, new Vector3(colX + (i - 1.5f) * 0.042f, -0.12f, -0.008f), new Vector2(0.036f, 0.022f), Unlit("Ecran_Jauge", Color.white));
+            Quad(meter, "Case_" + i, new Vector3((i - 1.5f) * 0.034f, topY - 0.014f, -0.008f), new Vector2(0.028f, 0.014f), Unlit("Ecran_Jauge", Color.white));
+
+        // message par-dessus le bas de l'image (contour noir pour rester lisible)
+        var msg = Txt(v, "Message", "PRESS SPIN", new Vector3(0f, feedY - feedH / 2f + 0.07f, -0.014f), 0.45f, new Vector2(feedW - 0.04f, 0.12f), Color.white);
+        msg.textWrappingMode = TextWrappingModes.Normal;
+        msg.outlineWidth = 0.25f;
+        msg.outlineColor = new Color32(0, 0, 0, 255);
 
         // boutons (doigt + rayon + clic souris)
         var buttons = new GameObject("Boutons").transform;
         buttons.SetParent(v, false);
-        Btn(buttons, "Bouton_Mise_Moins", "BET -", new Vector3(-0.27f, -0.285f, -0.01f), 0.085f, screen.BetDown);
-        Btn(buttons, "Bouton_Mise_Plus", "BET +", new Vector3(-0.155f, -0.285f, -0.01f), 0.085f, screen.BetUp);
-        Btn(buttons, "Bouton_Spin", "SPIN", new Vector3(0.03f, -0.285f, -0.01f), 0.12f, screen.Spin);
-        Btn(buttons, "Bouton_Quitter", "EXIT", new Vector3(0.26f, -0.285f, -0.01f), 0.085f, screen.Exit);
+        Btn(buttons, "Bouton_Mise_Moins", "BET -", new Vector3(-0.27f, -0.29f, -0.01f), 0.085f, screen.BetDown);
+        Btn(buttons, "Bouton_Mise_Plus", "BET +", new Vector3(-0.155f, -0.29f, -0.01f), 0.085f, screen.BetUp);
+        Btn(buttons, "Bouton_Spin", "SPIN", new Vector3(0.03f, -0.29f, -0.01f), 0.12f, screen.Spin);
+        Btn(buttons, "Bouton_Quitter", "EXIT", new Vector3(0.26f, -0.29f, -0.01f), 0.085f, screen.Exit);
 
         v.gameObject.SetActive(false);
     }
@@ -368,7 +371,7 @@ public static class CasinoSlots
         btn.transform.localPosition = local;
         // le texte du bouton du sample est minuscule a cette taille : on met une grande etiquette au-dessus
         foreach (var t in btn.GetComponentsInChildren<TMP_Text>(true)) t.text = "";
-        Txt(parent, "Etiquette_" + name, label, new Vector3(local.x, local.y + 0.045f, -0.012f), width > 0.1f ? 0.36f : 0.28f,
+        Txt(parent, "Etiquette_" + name, label, new Vector3(local.x + (width > 0.1f ? 0f : 0f), local.y + 0.036f, -0.012f), width > 0.1f ? 0.3f : 0.24f,
             new Vector2(width + 0.04f, 0.04f), label == "SPIN" ? new Color(1f, 0.82f, 0.29f) : Color.white);
         CasinoFix3.AddRay(btn, action);
     }

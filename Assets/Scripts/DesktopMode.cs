@@ -224,12 +224,12 @@ public class DesktopMode : MonoBehaviour
         if (showHelp)
         {
             GUI.Box(new Rect(10, 10, 360, 118),
-                "MODE SANS CASQUE (F1 : cacher)\n" +
-                "ZQSD/WASD : bouger   Maj : courir\n" +
-                "Souris : regarder   Echap : liberer la souris\n" +
-                "Clic : bouton / maintenir pour attraper\n" +
-                "E (verre en main) : boire   F2 : simuler un verre bu\n" +
-                "Credits : " + CasinoBank.Credits + "   Verres bus : " + BarInteractif.DrinksFinished);
+                "DESKTOP MODE, NO HEADSET (F1: hide)\n" +
+                "WASD / ZQSD: move   Shift: run\n" +
+                "Mouse: look   Esc: free the mouse\n" +
+                "Click: button / hold to grab\n" +
+                "E (holding a glass): drink   F2: simulate a finished drink\n" +
+                "Chips: " + CasinoBank.Credits + "   Drinks: " + BarInteractif.DrinksFinished);
         }
 
     }
