@@ -23,6 +23,8 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using TMPro;
@@ -53,6 +55,10 @@ public class BarInteractif : MonoBehaviour
     public Renderer cocktailStream;
     public TextMeshPro speech;
     public AudioSource audioSource;
+
+    [Header("Animations du barman (humanoides)")]
+    public AnimationClip idleClip;
+    public AnimationClip walkClip;
 
     [Header("Reglages")]
     public float walkSpeed = 1.1f;
@@ -109,6 +115,17 @@ public class BarInteractif : MonoBehaviour
     private static void ResetDrunk() { DrinksFinished = 0; Drunkness = 0f; }
     private Transform head;
 
+    // ------------------------------------------------------------------ animation du barman
+    private Animator anim;
+    private PlayableGraph graph;
+    private AnimationMixerPlayable mixer;
+    private bool walking;
+    private float walkWeight;
+    private Transform rUpper, rLower, rHand, lUpper, lLower, lHand;
+    private System.Func<Vector3> rightGoal, leftGoal;   // cible des mains (null = bras libres)
+    private Vector3 lastRight, lastLeft;
+    private float wRight, wLeft;
+
     // ------------------------------------------------------------------ cycle de vie
     private void Awake()
     {
@@ -121,6 +138,7 @@ public class BarInteractif : MonoBehaviour
         if (cocktailTemplate != null) cocktailTemplate.SetActive(false);
         BuildSounds();
         BuildDrunkVolume();
+        SetupBarmanAnimation();
         Say("What can I get you?");
     }
 
@@ -242,6 +260,7 @@ public class BarInteractif : MonoBehaviour
         if (Drunkness < 0.9f) return false;
         Say("No more for you, friend. Have some water!");
         PlayOneShot(hiccupClip, 0.8f);
+        if (!busy) StartCoroutine(Wave(1.2f));
         return true;
     }
 
@@ -281,27 +300,37 @@ public class BarInteractif : MonoBehaviour
 
         if (beer)
         {
+            // main gauche tient le verre, main droite tire la poignee
+            leftGoal = () => g.go.transform.position + Vector3.up * 0.07f;
+            if (tapHandle != null) rightGoal = () => tapHandle.position + tapHandle.up * 0.12f;
+            yield return new WaitForSeconds(0.45f);
             if (tapHandle != null) tapHandle.localRotation = tapHandleRot * Quaternion.Euler(-35f, 0f, 0f);
             yield return Pour(g, beerStream, beerPourTime);
             if (tapHandle != null) tapHandle.localRotation = tapHandleRot;
+            yield return new WaitForSeconds(0.2f);
         }
         else if (shaker != null)
         {
-            // le barman prend le shaker et secoue
-            yield return MoveTo(shaker, Hand(), 0.4f);
+            // le barman prend le shaker a deux mains et secoue
+            rightGoal = () => shaker.position + Vector3.up * 0.1f + barman.right * 0.045f;
+            leftGoal = () => shaker.position + Vector3.up * 0.1f - barman.right * 0.045f;
+            yield return new WaitForSeconds(0.45f);
+            yield return MoveTo(shaker, Hand() + Vector3.up * 0.15f, 0.4f);
             PlayOneShot(shakeClip, 0.8f);
-            Vector3 hand = Hand();
+            Vector3 hand = Hand() + Vector3.up * 0.15f;
             for (float t = 0f; t < shakeTime; t += Time.deltaTime)
             {
                 shaker.position = hand + Vector3.up * (Mathf.Sin(t * 32f) * 0.07f);
                 shaker.rotation = shakerHomeRot * Quaternion.Euler(0f, 0f, Mathf.Sin(t * 32f) * 15f);
                 yield return null;
             }
-            // il verse dans le verre
+            // il verse dans le verre : main droite sur le shaker, main gauche tient le verre
+            leftGoal = () => g.go.transform.position + Vector3.up * 0.05f;
             yield return MoveTo(shaker, station.position + Vector3.up * 0.3f + barman.right * 0.05f, 0.4f);
             shaker.rotation = shakerHomeRot * Quaternion.Euler(0f, 0f, 115f);
             yield return Pour(g, cocktailStream, cocktailPourTime);
             shaker.rotation = shakerHomeRot;
+            leftGoal = null;
             yield return MoveTo(shaker, shakerHome, 0.4f);
         }
         else
@@ -309,7 +338,9 @@ public class BarInteractif : MonoBehaviour
             yield return Pour(g, cocktailStream, cocktailPourTime);
         }
 
-        // il apporte le verre
+        // il apporte le verre dans la main droite
+        leftGoal = null;
+        rightGoal = () => g.go.transform.position + Vector3.up * 0.06f;
         yield return MoveTo(g.go.transform, Hand(), 0.35f);
         yield return Walk(AlongBar(deliverySpot.position), g.go.transform);
         FaceCustomers();
@@ -318,6 +349,7 @@ public class BarInteractif : MonoBehaviour
         g.served = true;
         Say(beer ? "Here's your beer. Cheers!" : "Here's your cocktail. Enjoy!");
         PlayOneShot(dingClip, 0.6f);
+        yield return Wave(1.4f);
 
         yield return Walk(barmanHome, null);
         FaceCustomers();
@@ -345,6 +377,7 @@ public class BarInteractif : MonoBehaviour
     {
         if (barman == null) yield break;
         float bob = 0f;
+        walking = true;
         Vector3 flatTarget = new Vector3(target.x, barmanHome.y, target.z);
         while (true)
         {
@@ -355,11 +388,13 @@ public class BarInteractif : MonoBehaviour
             barman.rotation = Quaternion.Slerp(barman.rotation, Quaternion.LookRotation(dir), Time.deltaTime * 10f);
             pos += dir * Mathf.Min(walkSpeed * Time.deltaTime, delta.magnitude);
             bob += Time.deltaTime * 11f;
-            barman.position = pos + Vector3.up * (Mathf.Abs(Mathf.Sin(bob)) * 0.03f);
+            float bobY = walkClip != null && anim != null ? 0f : Mathf.Abs(Mathf.Sin(bob)) * 0.03f;
+            barman.position = pos + Vector3.up * bobY;
             if (carried != null) carried.position = Hand();
             yield return null;
         }
         barman.position = flatTarget;
+        walking = false;
     }
 
     private IEnumerator MoveTo(Transform t, Vector3 target, float duration)
@@ -387,6 +422,101 @@ public class BarInteractif : MonoBehaviour
     private void FaceCustomers()
     {
         if (barman != null) barman.rotation = Quaternion.LookRotation(transform.forward);
+    }
+
+    // ------------------------------------------------------------------ animation : bras et marche
+    private IEnumerator Wave(float duration)
+    {
+        if (barman == null) yield break;
+        leftGoal = null;
+        float start = Time.time;
+        rightGoal = () => barman.position + Vector3.up * 1.75f + barman.forward * 0.2f
+                          + barman.right * (0.3f + Mathf.Sin((Time.time - start) * 9f) * 0.12f);
+        yield return new WaitForSeconds(duration);
+        rightGoal = null;
+    }
+
+    private void SetupBarmanAnimation()
+    {
+        if (barman == null) return;
+        anim = barman.GetComponentInChildren<Animator>();
+        if (anim == null || !anim.isHuman) { anim = null; return; }
+        anim.applyRootMotion = false;
+        rUpper = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+        rLower = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
+        rHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
+        lUpper = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+        lLower = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+        lHand = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+
+        if (idleClip == null) return;
+        graph = PlayableGraph.Create("Barman");
+        graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
+        var output = AnimationPlayableOutput.Create(graph, "Barman", anim);
+        mixer = AnimationMixerPlayable.Create(graph, 2);
+        graph.Connect(AnimationClipPlayable.Create(graph, idleClip), 0, mixer, 0);
+        if (walkClip != null) graph.Connect(AnimationClipPlayable.Create(graph, walkClip), 0, mixer, 1);
+        mixer.SetInputWeight(0, 1f);
+        mixer.SetInputWeight(1, 0f);
+        output.SetSourcePlayable(mixer);
+        graph.Play();
+    }
+
+    private void OnDestroy()
+    {
+        if (graph.IsValid()) graph.Destroy();
+    }
+
+    private void LateUpdate()
+    {
+        if (anim == null) return;
+        // melange repos / marche
+        if (mixer.IsValid())
+        {
+            walkWeight = Mathf.MoveTowards(walkWeight, walking && walkClip != null ? 1f : 0f, Time.deltaTime * 5f);
+            mixer.SetInputWeight(0, 1f - walkWeight);
+            mixer.SetInputWeight(1, walkWeight);
+        }
+        // bras : on part de la pose animee et on amene les mains vers leur cible
+        wRight = Mathf.MoveTowards(wRight, rightGoal != null ? 1f : 0f, Time.deltaTime * 4f);
+        wLeft = Mathf.MoveTowards(wLeft, leftGoal != null ? 1f : 0f, Time.deltaTime * 4f);
+        if (rightGoal != null) lastRight = rightGoal();
+        if (leftGoal != null) lastLeft = leftGoal();
+        if (wRight > 0f) SolveArm(rUpper, rLower, rHand, lastRight, Mathf.SmoothStep(0f, 1f, wRight));
+        if (wLeft > 0f) SolveArm(lUpper, lLower, lHand, lastLeft, Mathf.SmoothStep(0f, 1f, wLeft));
+    }
+
+    // IK analytique a deux os (epaule -> coude -> main)
+    private void SolveArm(Transform upper, Transform lower, Transform hand, Vector3 target, float weight)
+    {
+        if (upper == null || lower == null || hand == null) return;
+        Quaternion upper0 = upper.rotation, lower0 = lower.rotation;
+        Vector3 a = upper.position, b = lower.position, c = hand.position;
+        float lab = (b - a).magnitude, lcb = (c - b).magnitude;
+        float lat = Mathf.Clamp((target - a).magnitude, 0.01f, lab + lcb - 0.01f);
+
+        float acAb0 = Mathf.Acos(Mathf.Clamp(Vector3.Dot((c - a).normalized, (b - a).normalized), -1f, 1f));
+        float baBc0 = Mathf.Acos(Mathf.Clamp(Vector3.Dot((a - b).normalized, (c - b).normalized), -1f, 1f));
+        float acAt0 = Mathf.Acos(Mathf.Clamp(Vector3.Dot((c - a).normalized, (target - a).normalized), -1f, 1f));
+        float acAb1 = Mathf.Acos(Mathf.Clamp((lcb * lcb - lab * lab - lat * lat) / (-2f * lab * lat), -1f, 1f));
+        float baBc1 = Mathf.Acos(Mathf.Clamp((lat * lat - lab * lab - lcb * lcb) / (-2f * lab * lcb), -1f, 1f));
+
+        // plan du coude : coude vers le bas et l'arriere
+        Vector3 pole = a - barman.up * 0.6f - barman.forward * 0.3f;
+        Vector3 axis0 = Vector3.Cross(c - a, b - a);
+        if (axis0.sqrMagnitude < 1e-6f) axis0 = Vector3.Cross(c - a, pole - a);
+        axis0.Normalize();
+        Vector3 axis1 = Vector3.Cross(c - a, target - a);
+        if (axis1.sqrMagnitude < 1e-8f) axis1 = axis0; else axis1.Normalize();
+
+        Quaternion upperLocal0 = upper.localRotation, lowerLocal0 = lower.localRotation;
+        Quaternion invU = Quaternion.Inverse(upper0), invL = Quaternion.Inverse(lower0);
+        Quaternion upperLocal = upperLocal0
+            * Quaternion.AngleAxis((acAb1 - acAb0) * Mathf.Rad2Deg, invU * axis0)
+            * Quaternion.AngleAxis(acAt0 * Mathf.Rad2Deg, invU * axis1);
+        Quaternion lowerLocal = lowerLocal0 * Quaternion.AngleAxis((baBc1 - baBc0) * Mathf.Rad2Deg, invL * axis0);
+        upper.localRotation = Quaternion.Slerp(upperLocal0, upperLocal, weight);
+        lower.localRotation = Quaternion.Slerp(lowerLocal0, lowerLocal, weight);
     }
 
     // ------------------------------------------------------------------ verres
@@ -549,6 +679,34 @@ public static class BarInteractifSetup
         Debug.Log("[Bar] Bar interactif installe (" + PrefabPath + "). Fais Ctrl+S puis commit le prefab et la scene.");
     }
 
+    private const string IdleClipPath = "Assets/ithappy/Casino_Free/Animations/Animation_Controllers/Idle.anim";
+    private const string WalkClipPath = "Assets/ithappy/Casino_Free/Animations/Adult/Adult_Walk.anim";
+
+    private static void AssignClips(BarInteractif bar)
+    {
+        bar.idleClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(IdleClipPath);
+        bar.walkClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(WalkClipPath);
+        if (bar.idleClip == null) Debug.LogWarning("[Bar] Animation Idle introuvable : " + IdleClipPath);
+        if (bar.walkClip == null) Debug.LogWarning("[Bar] Animation de marche introuvable : " + WalkClipPath);
+    }
+
+    // Met a jour un bar deja installe (prefab) avec les animations du barman.
+    [MenuItem("Casino/Bar/Animer le barman (mise a jour du bar existant)", false, 101)]
+    public static void UpdateBarmanAnimations()
+    {
+        if (AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath) == null)
+        {
+            EditorUtility.DisplayDialog("Bar", "Prefab " + PrefabPath + " introuvable : installe d'abord le bar.", "OK");
+            return;
+        }
+        var contents = PrefabUtility.LoadPrefabContents(PrefabPath);
+        var bar = contents.GetComponent<BarInteractif>();
+        if (bar != null) AssignClips(bar);
+        PrefabUtility.SaveAsPrefabAsset(contents, PrefabPath);
+        PrefabUtility.UnloadPrefabContents(contents);
+        Debug.Log("[Bar] Animations du barman ajoutees au prefab. Fais Ctrl+S.");
+    }
+
     // Pose la racine sur le bord avant du comptoir existant. Renvoie la profondeur du comptoir (0 si absent).
     private static float PlaceOnCounter(Transform root, out float height)
     {
@@ -630,6 +788,7 @@ public static class BarInteractifSetup
         barman.transform.localRotation = Quaternion.identity;
         if (barmanPrefab == null) barman.transform.localPosition += Vector3.up * 0.85f;
         bar.barman = barman.transform;
+        AssignClips(bar);
 
         // --- bulle de dialogue
         var speech = new GameObject("Bulle_Barman");

@@ -919,12 +919,15 @@ MonoBehaviour:
   cocktailStream: {fileID: 7557373662136859556}
   speech: {fileID: 1715642702836200324}
   audioSource: {fileID: 7666779516320198561}
+  idleClip: {fileID: 7400000, guid: 0ec8d13edd8349448a1c550bacf04bc7, type: 2}
+  walkClip: {fileID: 7400000, guid: cd23c6ceb0884adb9e2247b257dbd1f8, type: 2}
   walkSpeed: 1.1
   beerPourTime: 3
   shakeTime: 1.6
   cocktailPourTime: 2
   maxGlasses: 6
   drinkDistance: 0.22
+  soberTimePerDrink: 60
 --- !u!82 &7666779516320198561
 AudioSource:
   m_ObjectHideFlags: 0
