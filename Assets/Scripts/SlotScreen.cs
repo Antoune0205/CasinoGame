@@ -327,9 +327,10 @@ public class SlotScreen : MonoBehaviour
     {
         if (spinning) return;
         var kb = UnityEngine.InputSystem.Keyboard.current;
+        ReadXrButtons(out bool xrA, out bool xrB, out float xrStick);
         bool play = (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
-                    || OVRInput.GetDown(OVRInput.Button.One);
-        bool exit = (kb != null && kb.backspaceKey.wasPressedThisFrame) || OVRInput.GetDown(OVRInput.Button.Two);
+                    || OVRInput.GetDown(OVRInput.Button.One) || xrA;
+        bool exit = (kb != null && kb.backspaceKey.wasPressedThisFrame) || OVRInput.GetDown(OVRInput.Button.Two) || xrB;
         int bet = 0;
         if (kb != null)
         {
@@ -338,6 +339,7 @@ public class SlotScreen : MonoBehaviour
         }
         stickCooldown -= Time.deltaTime;
         float stick = OVRInput.Get(OVRInput.Axis2D.SecondaryThumbstick).y;
+        if (Mathf.Abs(xrStick) > Mathf.Abs(stick)) stick = xrStick;
         if (Mathf.Abs(stick) > 0.7f && stickCooldown <= 0f) { bet = stick > 0f ? 1 : -1; stickCooldown = 0.35f; }
 
         if (visual.activeSelf)
@@ -352,6 +354,20 @@ public class SlotScreen : MonoBehaviour
             var near = MachineInFront();
             if (near != null) near.Play();   // same as pressing its PLAY button
         }
+    }
+
+    // Same buttons read through Unity's generic XR input (works with any OpenXR setup, even without OVRManager).
+    private bool lastA, lastB;
+    private void ReadXrButtons(out bool aDown, out bool bDown, out float stickY)
+    {
+        aDown = bDown = false; stickY = 0f;
+        var right = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.RightHand);
+        if (!right.isValid) { lastA = lastB = false; return; }
+        right.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool a);
+        right.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool b);
+        if (right.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis, out Vector2 axis)) stickY = axis.y;
+        aDown = a && !lastA; bDown = b && !lastB;
+        lastA = a; lastB = b;
     }
 
     // the closest playable machine within 2.5 m, roughly in front of the player
