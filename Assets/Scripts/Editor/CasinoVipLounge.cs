@@ -270,9 +270,9 @@ public static class CasinoVipLounge
         hk.coalLight = l;
         hk.smokeMaterial = SmokeMaterial();
 
-        // small sign on the coffee table
+        // small sign on the coffee table, readable from the gate and the couch (looking north)
         var sign = CasinoGames.MakeText(h, "Hookah_Sign", "HOOKAH\n<size=60%>hold E to inhale\nrelease E to exhale</size>",
-            new Vector3(TablePos.x, 1.05f, TablePos.z), Quaternion.Euler(20f, 180f, 0f), 0.35f, new Color(1f, 0.82f, 0.4f), new Vector2(0.6f, 0.25f));
+            new Vector3(TablePos.x, 1.05f, TablePos.z), Quaternion.Euler(20f, 0f, 0f), 0.35f, new Color(1f, 0.82f, 0.4f), new Vector2(0.6f, 0.25f));
         sign.alignment = TextAlignmentOptions.Center;
     }
 

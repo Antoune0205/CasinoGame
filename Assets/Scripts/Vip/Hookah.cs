@@ -1,3 +1,4 @@
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -58,6 +59,7 @@ public class Hookah : MonoBehaviour
     private float toastTimer;
     private Color[] coalBase;
     private bool hasGate;
+    private Transform sign;      // "HOOKAH" card on the coffee table: always turned towards the player
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetOnPlay() { Level = 0f; }
@@ -65,6 +67,8 @@ public class Hookah : MonoBehaviour
     private void Start()
     {
         hasGate = FindAnyObjectByType<VipGate>() != null;
+        var vip = transform.parent != null ? transform.parent : transform;
+        sign = vip.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Hookah_Sign");
         bubbleClip = MakeBubbles();
         coughClip = MakeCough();
         exhaleClip = MakeExhale();
@@ -116,6 +120,7 @@ public class Hookah : MonoBehaviour
         if (bubbles.volume <= 0f && bubbles.isPlaying) bubbles.Stop();
 
         UpdateEffects();
+        FaceSign();
         if (toast != null)
         {
             toastTimer -= Time.deltaTime;
@@ -130,6 +135,17 @@ public class Hookah : MonoBehaviour
             }
             if (toastTimer <= 0f) { Destroy(toast.gameObject); toast = null; }
         }
+    }
+
+    // The card turns (around the vertical only) so the player reads it the right way from the gate, the couch or the table;
+    // it keeps leaning back a little, like a table card.
+    private void FaceSign()
+    {
+        if (sign == null || head == null) return;
+        Vector3 toSign = sign.position - head.position; toSign.y = 0f;
+        if (toSign.sqrMagnitude < 0.0001f) return;
+        Quaternion target = Quaternion.LookRotation(toSign) * Quaternion.Euler(20f, 0f, 0f);
+        sign.rotation = Quaternion.Slerp(sign.rotation, target, Time.deltaTime * 6f);
     }
 
     private void FindHead()

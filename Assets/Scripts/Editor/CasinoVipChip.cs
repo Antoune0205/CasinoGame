@@ -49,6 +49,9 @@ public static class CasinoVipChip
         Quaternion q = Quaternion.identity;
         if (s.z <= s.x && s.z <= s.y) q = Quaternion.Euler(-90f, 0f, 0f);       // Z -> Y
         else if (s.x <= s.y && s.x <= s.z) q = Quaternion.Euler(0f, 0f, 90f);   // X -> Y
+        // The letters of the model read with their top towards -Z: turn it half a turn so the top of the text
+        // is +Z (an object held in front of the player, or lying in front of them, then reads the right way up).
+        q = Quaternion.Euler(0f, 180f, 0f) * q;
         for (int i = 0; i < v.Length; i++)
         {
             v[i] = q * (v[i] - b.center);
@@ -192,7 +195,7 @@ public static class CasinoVipChip
         var chip = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
         float half = prefab.GetComponent<MeshFilter>().sharedMesh.bounds.extents.y;
         chip.transform.position = new Vector3(spot.x, floorY + 1f + half + 0.002f, spot.z);
-        chip.transform.rotation = Quaternion.LookRotation(-fwd, Vector3.up);
+        chip.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);   // top of the letters away from the player
         Undo.RegisterCreatedObjectUndo(chip, "Add VIP Chip");
 
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
