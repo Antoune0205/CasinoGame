@@ -4,7 +4,7 @@ using UnityEngine;
 // The poke button calls Press().
 public class AtmKey : MonoBehaviour
 {
-    public enum KeyAction { AddChip, RemoveChip, Buy, Clear, Exit }
+    public enum KeyAction { AddChip, RemoveChip, Buy, Clear, Exit, BuyVip }
 
     [SerializeField] private AtmMachine machine;
     [SerializeField] private KeyAction action;
@@ -28,6 +28,7 @@ public class AtmKey : MonoBehaviour
             case KeyAction.Buy: machine.Buy(); break;
             case KeyAction.Clear: machine.Clear(); break;
             case KeyAction.Exit: machine.Exit(); break;
+            case KeyAction.BuyVip: machine.BuyVip(); break;
         }
     }
 }

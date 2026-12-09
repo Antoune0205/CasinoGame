@@ -19,6 +19,25 @@ public static class CasinoBank
 
     public static event Action Changed;
 
+    // VIP chip: bought at the ATM, given to the barman for the "VIP Special" drink.
+    public const int VipChipPrice = 200;
+    public static bool HasVipChip { get; private set; }
+
+    public static bool BuyVipChip()
+    {
+        if (HasVipChip || Account < VipChipPrice) return false;
+        Account -= VipChipPrice;
+        HasVipChip = true;
+        Changed?.Invoke();
+        return true;
+    }
+
+    public static void UseVipChip()
+    {
+        HasVipChip = false;
+        Changed?.Invoke();
+    }
+
     public static int ChipCount(int type) => chips[type];
 
     // Total value of the player's chips (what the games call "Credits").
@@ -99,6 +118,7 @@ public static class CasinoBank
         Account = StartAccount;
         chips = new int[ChipValues.Length];
         AddChips(StartChipValue);
+        HasVipChip = false;
         Changed = null;
     }
 }

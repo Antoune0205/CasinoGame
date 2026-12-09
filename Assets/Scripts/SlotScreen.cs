@@ -59,7 +59,15 @@ public class SlotScreen : MonoBehaviour
         tick = Tone("Tick", 900f, 0.06f, 0.3f, 0f);
         coin = Tone("Coin", 1320f, 0.25f, 0.25f, 600f);
         noMoney = Tone("NoMoney", 170f, 0.35f, 0.35f, 0f);
+        var info = Find<TextMeshPro>("Pay_Info");
+        if (info != null) info.text = "WIN x3 to x20\n<size=75%>1 chance in 5</size>\n\n<size=65%>Enter / A: spin\n+ - / stick: bet\nBackspace / B: exit</size>";
         visual.SetActive(false);
+    }
+
+    private void Start()
+    {
+        foreach (var t in FindObjectsByType<TextMeshPro>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            if (t.name == "Play_Label") t.text = "<color=#FFD24A>PLAY</color>\n<size=55%>Enter / A</size>";
     }
 
     private T Find<T>(string path) where T : Component
@@ -84,6 +92,7 @@ public class SlotScreen : MonoBehaviour
         visual.SetActive(true);
         AimFeedCamera(game);
         if (game.SeatEyes != null) CasinoPlayer.Sit(game.SeatEyes);
+        FullScreen(game);
         bool desktopTest = GameObject.Find("[DesktopTestController]") != null;
         if (XRSettings.isDeviceActive && !desktopTest) StartCoroutine(FitToHead());
 
@@ -148,6 +157,7 @@ public class SlotScreen : MonoBehaviour
         feedCam.orthographicSize = halfH;
         feedCam.nearClipPlane = 0.01f;
         feedCam.farClipPlane = edge + 1.5f;
+        feedCam.cullingMask &= ~(1 << 1);   // don't film the dark sphere (TransparentFX layer)
         feedCam.enabled = true;
     }
 
@@ -169,6 +179,25 @@ public class SlotScreen : MonoBehaviour
         return any;
     }
 
+    // Full screen: the dark sphere closes around the eyes; without a headset the camera zoom
+    // is set so that the screen touches the top and bottom of the window.
+    private void FullScreen(SlotMachinePlay game)
+    {
+        var backdrop = visual.transform.Find("Backdrop");
+        Vector3 eyes = game.SeatEyes != null ? game.SeatEyes.position : (Camera.main != null ? Camera.main.transform.position : transform.position);
+        transform.rotation = Quaternion.LookRotation(transform.position - eyes, Vector3.up);   // face the eyes: a perfect rectangle
+        if (backdrop != null) backdrop.position = eyes;
+        var cam = Camera.main;
+        if (cam != null && GameObject.Find("[DesktopTestController]") != null)
+        {
+            float d = Vector3.Distance(eyes, transform.position);
+            d = Mathf.Max(d, 0.2f);
+            // fit the whole frame: its height (0.74 m) or its width (1.28 m), whichever limits for this window shape
+            float halfV = Mathf.Max(Mathf.Atan(0.37f / d), Mathf.Atan(0.64f / (d * Mathf.Max(cam.aspect, 0.5f))));
+            cam.fieldOfView = 2f * halfV * 1.06f * Mathf.Rad2Deg;   // small margin
+        }
+    }
+
     // VR: the screen goes to the real height of the head.
     private IEnumerator FitToHead()
     {
@@ -178,6 +207,8 @@ public class SlotScreen : MonoBehaviour
         Vector3 p = transform.position;
         p.y = Mathf.Clamp(cam.transform.position.y - 0.18f, 0.95f, 1.6f);
         transform.position = p;
+        var backdrop = visual.transform.Find("Backdrop");
+        if (backdrop != null) backdrop.position = cam.transform.position;   // the dark sphere around the real head
     }
 
     public void Exit()
@@ -262,6 +293,7 @@ public class SlotScreen : MonoBehaviour
         var kb = UnityEngine.InputSystem.Keyboard.current;
         if (kb != null && (kb.f9Key.wasPressedThisFrame || kb.jKey.wasPressedThisFrame) && !spinning) TestNearest();
 #endif
+        HandleShortcuts();
         if (!visual.activeSelf) return;
         float dt = Time.deltaTime;
 
@@ -284,6 +316,61 @@ public class SlotScreen : MonoBehaviour
 
         msgPulse = Mathf.Max(0f, msgPulse - dt);
         message.transform.localScale = Vector3.one * (1f + (msgPulse > 0f ? 0.12f * Mathf.Abs(Mathf.Sin(Time.time * 8f)) : 0f));
+    }
+
+    // ------------------------------------------------------------------ keyboard + controller shortcuts
+    // Keyboard: Enter / Space = PLAY (nearest machine in front of you) then SPIN, +/- or arrows = bet, Backspace = EXIT.
+    // Controllers: A = PLAY / SPIN, B = EXIT, right stick up/down = bet. Much easier than aiming in VR.
+    private float stickCooldown;
+
+    private void HandleShortcuts()
+    {
+        if (spinning) return;
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        bool play = (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
+                    || OVRInput.GetDown(OVRInput.Button.One);
+        bool exit = (kb != null && kb.backspaceKey.wasPressedThisFrame) || OVRInput.GetDown(OVRInput.Button.Two);
+        int bet = 0;
+        if (kb != null)
+        {
+            if (kb.upArrowKey.wasPressedThisFrame || kb.numpadPlusKey.wasPressedThisFrame || kb.equalsKey.wasPressedThisFrame) bet = 1;
+            if (kb.downArrowKey.wasPressedThisFrame || kb.numpadMinusKey.wasPressedThisFrame || kb.minusKey.wasPressedThisFrame) bet = -1;
+        }
+        stickCooldown -= Time.deltaTime;
+        float stick = OVRInput.Get(OVRInput.Axis2D.SecondaryThumbstick).y;
+        if (Mathf.Abs(stick) > 0.7f && stickCooldown <= 0f) { bet = stick > 0f ? 1 : -1; stickCooldown = 0.35f; }
+
+        if (visual.activeSelf)
+        {
+            if (play) Spin();
+            else if (exit) Exit();
+            else if (bet > 0) BetUp();
+            else if (bet < 0) BetDown();
+        }
+        else if (play)
+        {
+            var near = MachineInFront();
+            if (near != null) near.Play();   // same as pressing its PLAY button
+        }
+    }
+
+    // the closest playable machine within 2.5 m, roughly in front of the player
+    private static SlotMachinePlay MachineInFront()
+    {
+        var cam = Camera.main;
+        if (cam == null) return null;
+        Vector3 eye = cam.transform.position;
+        Vector3 fwd = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
+        SlotMachinePlay best = null;
+        float bestD = 2.5f;
+        foreach (var g in FindObjectsByType<SlotMachinePlay>(FindObjectsSortMode.None))
+        {
+            Vector3 to = g.transform.position - eye; to.y = 0f;
+            float d = to.magnitude;
+            if (d > bestD || (d > 0.3f && Vector3.Dot(to / d, fwd) < 0.3f)) continue;
+            bestD = d; best = g;
+        }
+        return best;
     }
 
 #if UNITY_EDITOR
@@ -316,9 +403,9 @@ public class SlotScreen : MonoBehaviour
     {
         if (chips == null) return;
         int bet = Bets[betIndex];
-        chips.text = "CHIPS <color=#7CFC7C>" + CasinoBank.Credits + " $</color>";
-        betText.text = "BET <color=#FFD24A>" + bet + " $</color>";
-        meterLabel.text = lossStreak >= guaranteedAfter ? "<color=#FFD24A>LUCKY METER FULL!</color>" : "LUCKY METER";
+        chips.text = "CHIPS\n<size=140%><color=#7CFC7C>" + CasinoBank.Credits + " $</color></size>";
+        betText.text = "BET\n<size=140%><color=#FFD24A>" + bet + " $</color></size>";
+        meterLabel.text = lossStreak >= guaranteedAfter ? "<color=#FFD24A>LUCKY METER\nFULL!</color>" : "LUCKY METER";
         if (spinLabel != null)
             spinLabel.text = CasinoBank.Credits >= bet ? "<color=#FFD24A>SPIN</color>" : "<color=#FF5050>NO CHIPS</color>";
     }
