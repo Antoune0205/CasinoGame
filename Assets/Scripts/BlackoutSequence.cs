@@ -36,9 +36,17 @@ public class BlackoutSequence : MonoBehaviour
         hasStart = true;
     }
 
-    public static void Play()
+    // Health message shown on waking up (default: the VIP special drink).
+    private const string DrinkMessage = "Blackouts are a sign of dangerous drinking.\nKnow your limit.";
+    private static string healthMessage = DrinkMessage;
+
+    public static void Play() => Play(DrinkMessage);
+
+    // Same blackout with another cause (e.g. the VIP hookah) and its own health message.
+    public static void Play(string message)
     {
         if (Running) return;
+        healthMessage = string.IsNullOrEmpty(message) ? DrinkMessage : message;
         new GameObject("[BlackoutSequence]").AddComponent<BlackoutSequence>();
     }
 
@@ -121,9 +129,20 @@ public class BlackoutSequence : MonoBehaviour
             yield return null;
         }
         Look(0f, 0f, 0f);
-        yield return new WaitForSeconds(6f);
-        if (text != null) Destroy(text.gameObject);
-        Running = false;
+        Running = false;   // eyes open: the game goes on while the message stays readable
+        // time to read: depends on the length of the message (about 0.45 s per word), then a soft fade
+        if (text != null)
+        {
+            string plain = System.Text.RegularExpressions.Regex.Replace(text.text, "<[^>]+>", " ");
+            int words = plain.Split(new[] { ' ', '\n' }, System.StringSplitOptions.RemoveEmptyEntries).Length;
+            yield return new WaitForSeconds(Mathf.Clamp(words * 0.45f, 8f, 25f));
+            for (float t = 0f; t < 1.5f && text != null; t += Time.deltaTime)
+            {
+                text.alpha = 1f - t / 1.5f;
+                yield return null;
+            }
+            if (text != null) Destroy(text.gameObject);
+        }
         Destroy(gameObject);
     }
 
@@ -164,7 +183,7 @@ public class BlackoutSequence : MonoBehaviour
         tmp.text = "<size=130%><b>You wake up outside the casino...</b></size>\n" +
                    "You can't remember anything." +
                    (lost > 0 ? "\nYour pockets feel lighter: <color=#FF6060>-" + lost + " $</color>" : "") +
-                   "\n\n<color=#FFD24A>Blackouts are a sign of dangerous drinking.\nKnow your limit.</color>";
+                   "\n\n<color=#FFD24A>" + healthMessage + "</color>";
         tmp.fontSize = 0.6f;
         tmp.alignment = TextAlignmentOptions.Center;
         tmp.color = Color.white;

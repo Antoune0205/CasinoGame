@@ -91,7 +91,7 @@ public class VipChipSpawner : MonoBehaviour
             else chip.transform.position = new Vector3(spot.x, floor + 1f, spot.z);
             // make it easy to spot: a floating label and a small warm light above the stand
             var label = new GameObject("VIP_Label").AddComponent<TMPro.TextMeshPro>();
-            label.text = "<b>YOUR VIP CHIP</b>\n<size=60%>Give it to the barman</size>";
+            label.text = "<b>YOUR VIP CHIP</b>\n<size=60%>Give it to the VIP guard (lounge)\nor to the barman (special drink)</size>";
             label.fontSize = 0.6f;
             label.alignment = TMPro.TextAlignmentOptions.Center;
             label.color = new Color(1f, 0.82f, 0.3f);

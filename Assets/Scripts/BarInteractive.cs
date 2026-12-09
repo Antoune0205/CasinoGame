@@ -164,7 +164,10 @@ public class BarInteractive : MonoBehaviour
         if (speech != null && barman != null)
             speech.transform.position = barman.position + Vector3.up * 2.15f;
 
-        if (head == null || !head.gameObject.activeInHierarchy)
+        // The head is the camera actually used. The headset-free mode only creates its camera after ~2 s and then
+        // disables the VR one (whose object stays active): the cached head must follow, otherwise E never drinks.
+        var headCam = head != null ? head.GetComponent<Camera>() : null;
+        if (head == null || !head.gameObject.activeInHierarchy || (headCam != null && !headCam.enabled))
         {
             if (Camera.main != null) head = Camera.main.transform;
             else { var eye = GameObject.Find("CenterEyeAnchor"); if (eye != null) head = eye.transform; }

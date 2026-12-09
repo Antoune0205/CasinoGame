@@ -7,7 +7,7 @@ using UnityEngine.SceneManagement;
 // (e.g. scene saved in Unity on top of a GitHub pull). Position = the one from the "Bar merge" commit.
 public static class CasinoRestoreBar
 {
-    private const string PrefabPath = "Assets/Casino/Bar/Bar_Interactive.prefab";
+    private const string PrefabPath = "Assets/Casino/Bar/Bar_Interactif.prefab";
 
     [MenuItem("Casino/Fix: put the bar and the barman back", false, 40)]
     public static void Run()
