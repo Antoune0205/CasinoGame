@@ -18,7 +18,7 @@ public class TableMenu : MonoBehaviour
 {
     public static bool Active { get; private set; }
 
-    private const float SitDistance = 0.8f;    // head <-> chair, to sit down
+    private const float SitDistance = 1.1f;    // head <-> chair: close enough to sit down with A
     private const float BarDistance = 1.7f;    // head <-> counter, to open the bar menu
 
     private class Entry
@@ -75,29 +75,25 @@ public class TableMenu : MonoBehaviour
         var head = VrComfort.Head();
         if (head == null) { Show(null, null); return; }
 
-        if (leftSeat != null && Flat(leftSeat.position - head.position) > 1.5f) leftSeat = null;
-
-        // seated at a table we sat at: its menu, until we leave
+        // seated at a table: A = main action, stick down = STAND / SKIP, B = LEAVE. Bets: grab your chips.
         if (table != null)
         {
-            if (!CasinoPlayer.Seated) { leftSeat = SeatOf(table); table = null; }
-            else { Show(TableTitle(table), TableEntries(table)); return; }
+            if (!CasinoPlayer.Seated) table = null;
+            else { SeatedControls(table); return; }
         }
 
-        // auto-sit when walking up to a free chair
+        // near a table: "Press A to sit down"
         if (!CasinoPlayer.Seated)
-        {
             foreach (var t in Tables())
             {
                 var seat = SeatOf(t);
-                if (seat == null || seat == leftSeat) continue;
+                if (seat == null) continue;
                 bool near = Flat(seat.position - head.position) < SitDistance;
                 if (!near)
                     foreach (var chair in ChairsOf(t))
                         if (Flat(chair - head.position) < SitDistance) { near = true; break; }
-                if (near && PressSlot(t, "PLAY")) { table = t; selected = 0; return; }
+                if (near) { NearTable(t, seat, head); return; }
             }
-        }
 
         // bar
         var bar = FindAnyObjectByType<BarInteractive>();
@@ -108,6 +104,83 @@ public class TableMenu : MonoBehaviour
             return;
         }
         Show(null, null);
+    }
+
+    // ------------------------------------------------------------------ tables: buttons only, no menu
+    private static readonly string[] MainPriority = { "DEAL", "HIT", "SPIN", "NEXT", "PLAY", "OK" };
+    private static readonly HashSet<string> NotMain = new HashSet<string> { "LEAVE", "RULES", "SKIP", "STAND", "VIEW", "CLEAR", "CLEAR ALL", "CLEARALL" };
+
+    private void NearTable(MonoBehaviour t, Transform seat, Transform head)
+    {
+        Active = true;
+        menuPanel.Hide();
+        HideTableScreen(null);
+        ReadPad(out bool ok, out _, out _, out _);
+        Vector3 fwd = Vector3.ProjectOnPlane(seat.forward, Vector3.up).normalized;
+        if (fwd == Vector3.zero) fwd = Vector3.forward;
+        Vector3 pos = seat.position + fwd * 0.9f + Vector3.up * 0.15f;   // fixed, above the table, in front of the seat
+        messagePanel.ShowAt("<size=130%><color=#FFD24A>" + TableTitle(t) + "</color></size>\nPress <b>A</b> to sit down",
+                            pos, Quaternion.LookRotation(pos - head.position, Vector3.up));
+        if (ok && PressSlot(t, "PLAY")) table = t;
+    }
+
+    private void SeatedControls(MonoBehaviour t)
+    {
+        Active = true;
+        menuPanel.Hide();
+        HideTableScreen(t);
+        ReadPad(out bool ok, out bool back, out int dy, out _);
+
+        var labels = new List<string>();
+        foreach (var slot in SlotsOf(t) ?? new GameObject[0])
+            if (slot != null && slot.activeInHierarchy) { string l = LabelOf(slot); if (!string.IsNullOrEmpty(l)) labels.Add(l); }
+        string main = MainPriority.FirstOrDefault(labels.Contains) ?? labels.FirstOrDefault(l => !NotMain.Contains(l) && !HiddenLabels.Contains(l));
+        string alt = labels.Contains("STAND") ? "STAND" : labels.Contains("SKIP") ? "SKIP" : null;
+
+        if (back) { if (!PressSlot(t, "LEAVE")) CasinoPlayer.Stand(SeatOf(t)); return; }
+        if (ok && main != null) PressSlot(t, main);
+        else if (padX && alt != null) PressSlot(t, alt);
+
+        string hint = "<size=80%><color=#C8C8D8>" + (main != null ? "<b>A</b>: " + main + "    " : "")
+                      + (alt != null ? "<b>X</b>: " + alt + "    " : "") + "<b>B</b>: LEAVE"
+                      + (t is BlackjackTableGame || t is RouletteTableGame ? "\nBet: <b>grab your chips</b> (grip or trigger) and drop them on the table" : "")
+                      + "</color></size>";
+        ComputeAnchors(TableTitle(t));
+        messagePanel.ShowAt("<size=130%><color=#FFD24A>" + TableTitle(t) + "</color></size>\n" + TableMessage(t) + "\n" + hint, msgPos, msgRot);
+    }
+
+    private bool padA, padB, padX, lastX;
+    private float padCooldown;
+    private void ReadPad(out bool ok, out bool back, out int dy, out int dx)
+    {
+        ok = back = false; dy = dx = 0;
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        if (kb != null)
+        {
+            ok = kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame;
+            back = kb.backspaceKey.wasPressedThisFrame;
+            if (kb.downArrowKey.wasPressedThisFrame) dy = 1;
+            if (kb.upArrowKey.wasPressedThisFrame) dy = -1;
+        }
+        padX = false;
+        var left = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.LeftHand);
+        if (left.isValid)
+        {
+            left.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool x);   // X on the left controller
+            padX = x && !lastX;
+            lastX = x;
+        }
+        if (kb != null && kb.tabKey.wasPressedThisFrame) padX = true;   // keyboard: Tab = X
+        var right = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.RightHand);
+        if (!right.isValid) return;
+        right.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool a);
+        right.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool b);
+        if (a && !padA) ok = true;
+        if (b && !padB) back = true;
+        padA = a; padB = b;
+        padCooldown -= Time.deltaTime;
+        if (padCooldown <= 0f && right.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis, out Vector2 st) && Mathf.Abs(st.y) > 0.7f)
+        { dy = st.y > 0f ? -1 : 1; padCooldown = 0.35f; }
     }
 
     private static readonly HashSet<string> HiddenLabels = new HashSet<string> { "BET", "+5", "+25", "+100", "ALL IN" };

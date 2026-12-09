@@ -37,10 +37,10 @@ public class PlayerHeight : MonoBehaviour
     private void Start() { StartCoroutine(CalibrateLater()); }
 
     // ------------------------------------------------------------------ manual adjustment
-    // Left controller X = higher, Y = lower (5 cm per press). Keyboard: Page Up / Page Down.
+    // Keyboard only (tests): Page Up = higher, Page Down = lower (5 cm per press).
     private static float autoOffset, manualOffset, seatedExtra;
     private float seatTimer;
-    private bool lastX, lastY;
+
 
     // Seated at a table: the eyes go exactly where the table expects them (seat pose), so the hands are
     // at table height and the chips can be grabbed. Standing up again restores the standing height.
@@ -75,15 +75,7 @@ public class PlayerHeight : MonoBehaviour
     {
         SeatedHeight();
         int step = 0;
-        var left = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.LeftHand);
-        if (left.isValid)
-        {
-            left.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool x);
-            left.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool y);
-            if (x && !lastX) step = 1;
-            if (y && !lastY) step = -1;
-            lastX = x; lastY = y;
-        }
+        // (the X / Y buttons are no longer used for the height: X is STAND at the blackjack)
         var kb = UnityEngine.InputSystem.Keyboard.current;
         if (kb != null && kb.pageUpKey.wasPressedThisFrame) step = 1;
         if (kb != null && kb.pageDownKey.wasPressedThisFrame) step = -1;

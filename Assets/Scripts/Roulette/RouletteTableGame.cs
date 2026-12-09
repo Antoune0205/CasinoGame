@@ -623,6 +623,7 @@ public class RouletteTableGame : MonoBehaviour
     private bool IsHeld(TableChip c)
     {
         if (c.grab != null && c.grab.SelectingPointsCount > 0) return true;   // VR hand or controller
+        if (SimpleGrab.IsHeld(c.rb)) return true;                             // controller grab (grip / trigger)
 #if UNITY_EDITOR
         if (DesktopTestController.Held != null && DesktopTestController.Held == c.rb) return true;   // mouse (desktop mode)
 #endif

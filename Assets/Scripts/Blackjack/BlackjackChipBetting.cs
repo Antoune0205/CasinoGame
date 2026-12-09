@@ -88,6 +88,7 @@ public class BlackjackChipBetting : MonoBehaviour
     private bool IsHeld(Chip c)
     {
         if (c.grab != null && c.grab.SelectingPointsCount > 0) return true;
+        if (SimpleGrab.IsHeld(c.rb)) return true;
 #if UNITY_EDITOR
         if (DesktopTestController.Held != null && DesktopTestController.Held == c.rb) return true;
 #endif
@@ -110,7 +111,7 @@ public class BlackjackChipBetting : MonoBehaviour
 
     private void Home(Chip c)
     {
-        if (c.rb != null) { c.rb.linearVelocity = Vector3.zero; c.rb.angularVelocity = Vector3.zero; c.rb.position = c.home; }
+        if (c.rb != null) { c.rb.isKinematic = true; c.rb.position = c.home; c.rb.rotation = Quaternion.identity; }
         c.go.transform.SetPositionAndRotation(c.home, Quaternion.identity);
     }
 
@@ -140,6 +141,8 @@ public class BlackjackChipBetting : MonoBehaviour
         var rb = go.GetComponent<Rigidbody>();
         if (rb == null) rb = go.AddComponent<Rigidbody>();
         rb.mass = 0.01f;
+        rb.isKinematic = true;          // lies still in its stack (no physics: nothing gets thrown around)
+        rb.useGravity = false;
         rb.position = pos;
         chips.Add(new Chip { go = go, rb = rb, grab = go.GetComponentInChildren<Grabbable>(), type = t, home = pos });
     }
