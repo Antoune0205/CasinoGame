@@ -119,14 +119,14 @@ public class SlotChips : MonoBehaviour
         if (chipPrefab != null && !needMats) return;
         var bj = FindAnyObjectByType<BlackjackTableGame>(FindObjectsInactive.Include);
         var rt = FindAnyObjectByType<RouletteTableGame>(FindObjectsInactive.Include);
-        if (chipPrefab == null) chipPrefab = bj != null && bj.chipPrefab != null ? bj.chipPrefab : (rt != null ? rt.chipPrefab : null);
+        if (chipPrefab == null && rt != null) chipPrefab = rt.chipPrefab;
 #if UNITY_EDITOR
         if (chipPrefab == null) chipPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Casino/Prefabs/Chip.prefab");
 #endif
         if (needMats)
         {
             Material[] four = bj != null ? bj.chipMaterials : (rt != null ? rt.chipMaterials : null);   // 5, 10, 25, 100
-            Material white = bj != null && bj.whiteChipMaterial != null ? bj.whiteChipMaterial : (rt != null ? rt.whiteChipMaterial : null);
+            Material white = rt != null ? rt.whiteChipMaterial : null;
             if (chipMaterials == null || chipMaterials.Length < 5) chipMaterials = new Material[5];
             if (chipMaterials[0] == null) chipMaterials[0] = white;
             for (int t = 1; t < 5; t++)

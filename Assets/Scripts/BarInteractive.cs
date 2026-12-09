@@ -161,6 +161,7 @@ public class BarInteractive : MonoBehaviour
         }
 #endif
         CheckVipChip();
+        GiveVipChipWithButton();
         if (speech != null && barman != null)
             speech.transform.position = barman.position + Vector3.up * 2.15f;
 
@@ -300,6 +301,30 @@ public class BarInteractive : MonoBehaviour
         var display = GameObject.Find("VIP_Display");   // the stand, its label and light go away too
         if (display != null) display.SetActive(false);
         OrderSpecial();
+    }
+
+    // Keyboard G near the barman (or "VIP SPECIAL" in the bar menu): gives the VIP chip, no need to grab it.
+    private void GiveVipChipWithButton()
+    {
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        if (kb == null || !kb.gKey.wasPressedThisFrame || barman == null) return;
+        var h = VrComfort.Head();
+        if (h == null) return;
+        Vector3 to = barman.position - h.position; to.y = 0f;
+        if (to.magnitude <= 3f) GiveVipChip();
+    }
+
+    public bool GiveVipChip()
+    {
+        if (busy || !CasinoBank.HasVipChip) return false;
+        var chip = GameObject.Find("Chip_VIP");
+        if (chip != null) Destroy(chip);
+        var display = GameObject.Find("VIP_Display");
+        if (display != null) display.SetActive(false);
+        vipChip = null;
+        CasinoBank.UseVipChip();
+        OrderSpecial();
+        return true;
     }
 
     // Called by the blackout: the player wakes up with a light hangover.

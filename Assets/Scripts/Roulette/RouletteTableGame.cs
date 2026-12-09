@@ -8,7 +8,7 @@ using UnityEngine;
 
 // Roulette table with a dealer, set up in the casino (menu Casino/10). Same idea as the blackjack:
 //  - PLAY: the player sits down (CasinoPlayer.Sit). LEAVE: they stand up in front of the table.
-//  - Physical chips: the player's chips (CasinoBank) are stacked just below the betting layout, on the player's side. To bet, the player
+//  - Physical chips: the player's chips (CasinoBank) are stacked in front of them, on the right. To bet, the player
 //    picks up a chip (VR hand/controller, or mouse in desktop mode) and drops it on the layout: if it is close enough
 //    to a box, it slides onto it. Grabbing a chip in the middle of a stack also takes every chip above it.
 //    A chip dropped anywhere else goes back to the player's stacks. VIEW toggles the view above the layout.
@@ -153,8 +153,8 @@ public class RouletteTableGame : MonoBehaviour
     // ================================================================ physical chips of the player
 
     private const float ChipDiameter = 0.04f, ChipThick = 0.005f;
-    private const int HomePerColumn = 20;            // chips per stack, then a new stack in front of it (towards the player)
-    private const float ColumnStep = 0.045f;         // distance between a full stack and the next one
+    private const int HomePerColumn = 12;            // chips per stack in front of the player, then a new stack behind
+    private const float ChipReach = 0.42f;           // horizontal distance from the seated eyes to the player's stacks
     private const float SnapDistance = 0.06f;       // a chip dropped this close to a box goes onto it
     private const float MaxDropHeight = 0.35f;       // ...if it is dropped at most this high above the layout
 
@@ -208,7 +208,7 @@ public class RouletteTableGame : MonoBehaviour
         {
             new Step("<b>Welcome to Roulette!</b>\nThe dealer spins the wheel and throws a ball.\nGuess where it stops: <b>37 pockets, 0 to 36</b>.", "NEXT"),
             new Step("This is the <b>betting layout</b>. Each number is <b>red</b> or <b>black</b>,\nthe <b>0</b> is green. Your chips go on these boxes.", "NEXT", null, "layout"),
-            new Step("These are <b>your chips</b>, just below the betting boxes.\nWhite <b>1</b>, red <b>5</b>, blue <b>10</b>, green <b>25</b>, black <b>100</b>.", "NEXT", null, "chips"),
+            new Step("These are <b>your chips</b>, on your right.\nWhite <b>1</b>, red <b>5</b>, blue <b>10</b>, green <b>25</b>, black <b>100</b>.", "NEXT", null, "chips"),
             new Step("<b>Pick up a chip</b> and put it on <b>RED</b>.\nDrop it close to the box: it slides on by itself.\nGrab a chip in the middle of a stack to take the chips above it too.", "PLACE_RED"),
             new Step("Your chip is on RED: that's your bet.\nYou can add more chips, on RED or any other box.\nPress <b>SPIN</b>: the view flies above the wheel\nso you can watch where the ball lands!", "SPIN", "resolved"),
             new Step("The ball stopped on <b><color=#FF4D4D>32 RED</color></b>: <b>you win!</b>\nRED pays <b>1:1</b>: you get your bet back plus the same amount.\nThe gold marker (the <i>dolly</i>) shows the winning number.", "NEXT"),
@@ -287,27 +287,18 @@ public class RouletteTableGame : MonoBehaviour
 
         chipRoot = new GameObject("Player_Chips").transform;
         chipRoot.SetParent(transform, false);
+        // The player's stacks go on the table right in front of the seat, within easy reach
+        // (the old marker was about 77 cm away, to the right).
+        if (playerChips != null && seatEyes != null)
+        {
+            Vector3 p = seatEyes.position + transform.forward * ChipReach;
+            p -= transform.up * Vector3.Dot(p - playerChips.position, transform.up);   // keep the table height
+            playerChips.position = p;
+        }
         for (int t = 0; t < CasinoBank.ChipTypes; t++) piles[HomeKey(t)] = new List<TableChip>();
         foreach (var id in spots.Keys) piles[id] = new List<TableChip>();
-        PlaceHomeStacks();
         CasinoBank.Changed += OnBankChanged;
         RefreshUI();
-    }
-
-    // The player's stacks go just below the betting layout (player's side), centred on it.
-    private void PlaceHomeStacks()
-    {
-        if (playerChips == null || spots.Count == 0) return;
-        float near = float.MaxValue, left = float.MaxValue, right = float.MinValue;   // in the table's space
-        foreach (var s in spots.Values)
-        {
-            Vector3 l = transform.InverseTransformPoint(s.position);
-            near = Mathf.Min(near, l.z - s.lossyScale.z / 2f);
-            left = Mathf.Min(left, l.x - s.lossyScale.x / 2f);
-            right = Mathf.Max(right, l.x + s.lossyScale.x / 2f);
-        }
-        float y = transform.InverseTransformPoint(playerChips.position).y;
-        playerChips.position = transform.TransformPoint(new Vector3((left + right) / 2f, y, near - 0.045f));
     }
 
     private void OnDestroy() { CasinoBank.Changed -= OnBankChanged; }
@@ -407,6 +398,48 @@ public class RouletteTableGame : MonoBehaviour
     public void Slot4() => Press(4);
     public void Slot5() => Press(5);
 
+    // ---------------------------------------------------------------- controller betting (TableMenu)
+    // Bets without grabbing: takes a chip of the given type (or the closest available) from the player's stacks
+    // and puts it on the box, exactly as if it had been dropped there.
+    public bool IsBetting => phase == Phase.Betting;
+    public IEnumerable<string> SpotIds => spots.Keys;
+    public string SpotLabel(string id) => SpotName(id) + " (" + PayText(id) + ")";
+    public int BetOn(string id) => Get(id);
+    public int Total => TotalBet;
+    public Transform SpotTransform(string id) => spots.TryGetValue(id, out var t) ? t : null;
+    public static string ShortName(string id) => int.TryParse(id, out _) ? id : SpotName(id);
+
+    public bool BetChip(string id, int type)
+    {
+        if (!spots.ContainsKey(id) || phase != Phase.Betting) return false;
+        if (InTutorial && CurrentStep.action.StartsWith("PLACE_") && CurrentStep.action != "PLACE_" + id)
+        {
+            message = "Put it on <b>" + SpotName(CurrentStep.action.Substring(6)) + "</b> for now.";
+            RefreshUI();
+            return false;
+        }
+        int t = type;
+        if (t < 0 || t >= CasinoBank.ChipTypes || piles[HomeKey(t)].Count == 0)
+        {
+            t = -1;
+            for (int k = 0; k < CasinoBank.ChipTypes; k++) if (piles[HomeKey(k)].Count > 0) { t = k; break; }
+        }
+        if (t < 0) { message = "No chips left in front of you."; RefreshUI(); return false; }
+        var home = piles[HomeKey(t)];
+        var c = home[home.Count - 1];
+        home.RemoveAt(home.Count - 1);
+        c.pile = id;
+        piles[id].Add(c);
+        LayoutPile(HomeKey(t));
+        LayoutPile(id);
+        RecountBets();
+        Click();
+        message = "<b>" + Get(id) + "</b> on " + SpotName(id) + " (pays " + PayText(id) + ").  Total bet <b>" + TotalBet + "</b>. Press SPIN when ready.";
+        if (InTutorial && CurrentStep.action == "PLACE_" + id) NextStep();
+        else RefreshUI();
+        return true;
+    }
+
     // Called by the ray (VR) or a mouse click (desktop mode) on a box: bets are made with chips now, so just a hint.
     public void PickSpot(string id)
     {
@@ -483,7 +516,7 @@ public class RouletteTableGame : MonoBehaviour
 
     private int FreeChipsValue() => Enumerable.Range(0, CasinoBank.ChipTypes).Sum(t => piles[HomeKey(t)].Count * CasinoBank.ChipValues[t]);
 
-    // Where chip number "index" of a stack sits: player's stacks below the layout (one per colour, a new stack in front of it
+    // Where chip number "index" of a stack sits: player's stacks on the right (one per colour, a new stack behind
     // every HomePerColumn chips), or a box of the layout.
     private Vector3 PileSlot(string key, int index)
     {
@@ -491,7 +524,7 @@ public class RouletteTableGame : MonoBehaviour
         {
             int t = key[1] - '0', col = index / HomePerColumn, row = index % HomePerColumn;
             Vector3 basePos = playerChips != null ? playerChips.position : transform.position;
-            return basePos + transform.right * ((t - 2) * 0.055f) + -transform.forward * (col * ColumnStep)
+            return basePos + transform.right * ((t - 2) * 0.055f) + transform.forward * (col * 0.05f)
                    + transform.up * (ChipThick * (row + 0.5f));
         }
         return SpotPos(key) + spots[key].up * (ChipThick * (index + 0.5f));
@@ -590,6 +623,7 @@ public class RouletteTableGame : MonoBehaviour
     private bool IsHeld(TableChip c)
     {
         if (c.grab != null && c.grab.SelectingPointsCount > 0) return true;   // VR hand or controller
+        if (SimpleGrab.IsHeld(c.rb)) return true;                             // controller grab (grip / trigger)
 #if UNITY_EDITOR
         if (DesktopTestController.Held != null && DesktopTestController.Held == c.rb) return true;   // mouse (desktop mode)
 #endif
@@ -653,9 +687,6 @@ public class RouletteTableGame : MonoBehaviour
         foreach (var r in group) SetCollidable(r, true);
 
         string id = NearestSpot(c.go.transform.position);
-        Vector3 home = PileSlot(HomeKey(c.type), 0);
-        if (id != null && Vector3.ProjectOnPlane(c.go.transform.position - home, transform.up).magnitude < 0.035f
-            && !InsideSpot(id, c.go.transform.position)) id = null;   // dropped back on its own stack
         // Any number of bets, on any boxes. Only the tutorial step "put a chip on X" insists on X.
         bool tutorialOk = !InTutorial || !CurrentStep.action.StartsWith("PLACE_") || CurrentStep.action == "PLACE_" + id;
         bool allowed = id != null && phase == Phase.Betting && tutorialOk;
@@ -702,12 +733,6 @@ public class RouletteTableGame : MonoBehaviour
             if (score < bestScore) { bestScore = score; best = kv.Key; }
         }
         return best;
-    }
-
-    private bool InsideSpot(string id, Vector3 p)
-    {
-        Vector3 l = spots[id].InverseTransformPoint(p);
-        return Mathf.Abs(l.x) <= 0.5f && Mathf.Abs(l.z) <= 0.5f;
     }
 
     private static void SetCollidable(TableChip c, bool on)

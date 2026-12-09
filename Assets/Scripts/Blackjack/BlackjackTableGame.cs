@@ -1,18 +1,13 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
-using Oculus.Interaction;
 using TMPro;
 using UnityEngine;
 
 // Blackjack table with a dealer, set up in the casino (menu Casino/7).
 //  - PLAY: the player sits down (CasinoPlayer.Sit). LEAVE: they stand up in front of the table.
 //  - A row of poke buttons whose role changes with the moment (PLAY / BET / +25 / HIT ...).
-//  - Physical chips, like the roulette: the player's chips (CasinoBank) are stacked in front of them, on the right.
-//    To bet, the player picks up a chip (VR hand/controller, or mouse in desktop mode) and drops it on the gold
-//    circle: if it is close enough, it slides onto it. Grabbing a chip in the middle of a stack also takes every
-//    chip above it. A chip dropped anywhere else goes back to the player's stacks.
+//  - BET: chips are stacked on the circle (+5, +25, +100, ALL IN), only what can be paid.
 //  - Guided tutorial on the first PLAY: a yellow frame surrounds the only button to press.
 // Rules: 2 decks, the dealer draws to 16 and stands on 17, blackjack pays 3:2, a tie = bet returned.
 public class BlackjackTableGame : MonoBehaviour
@@ -34,10 +29,6 @@ public class BlackjackTableGame : MonoBehaviour
     public Transform chipTray;
     [Tooltip("Materials of the 5, 10, 25 and 100 chips.")]
     public Material[] chipMaterials = new Material[4];
-    [Tooltip("Grabbable chip (Assets/Casino/Prefabs/Chip.prefab): the player's chips are made from it.")]
-    public GameObject chipPrefab;
-    [Tooltip("Material of the 1 chip (white).")]
-    public Material whiteChipMaterial;
 
     [Header("Player")]
     [Tooltip("Position and direction of the eyes once seated.")]
@@ -62,7 +53,7 @@ public class BlackjackTableGame : MonoBehaviour
 
     // ================================================================ state
 
-    private enum Phase { Idle, Betting, Busy, PlayerTurn }
+    private enum Phase { Idle, Betting, Picking, Busy, PlayerTurn }
     private Phase phase = Phase.Idle;
 
     private readonly List<int> shoe = new List<int>();
@@ -71,7 +62,7 @@ public class BlackjackTableGame : MonoBehaviour
     private readonly List<PlayingCard> dealerCards = new List<PlayingCard>();
     private PlayingCard holeCard;
     private GameObject betStack;
-    private int bet, lastBet;
+    private int bet;
     private string message = "";
 
     private string[] slotAction;
@@ -82,37 +73,6 @@ public class BlackjackTableGame : MonoBehaviour
 
     private AudioClip cardClip, chipClip;
     private static readonly int[] ChipValues = { 100, 25, 10, 5 };
-
-    // ================================================================ physical chips of the player
-
-    private const float ChipDiameter = 0.04f, ChipThick = 0.005f;
-    private const int HomePerColumn = 12;            // chips per stack in front of the player, then a new stack behind
-    private const float BetRadius = 0.12f;           // a chip dropped this close to the circle's centre goes onto it
-    private const float MaxDropHeight = 0.35f;       // ...if it is dropped at most this high above the felt
-    private const string BetKey = "BET";
-
-    private class TableChip
-    {
-        public GameObject go;
-        public Rigidbody rb;
-        public Grabbable grab;
-        public Collider[] cols;
-        public int type;                 // CasinoBank chip type (0 = 1, 1 = 5, 2 = 10, 3 = 25, 4 = 100)
-        public string pile;              // "H<type>" = player's stack, BetKey = the bet circle; null = in hand
-        public bool held;
-        public readonly List<TableChip> riders = new List<TableChip>();   // chips carried on top of this one
-        public Coroutine move;
-        public int Value => CasinoBank.ChipValues[type];
-    }
-
-    private readonly List<TableChip> chips = new List<TableChip>();
-    private readonly Dictionary<string, List<TableChip>> piles = new Dictionary<string, List<TableChip>>();
-    private TextMeshPro betLabel;
-    private Transform chipRoot;
-    private Renderer betRing;
-    private bool homeDirty;
-    private static string HomeKey(int type) => "H" + type;
-    private static bool IsHome(string key) => key != null && key.Length == 2 && key[0] == 'H';
 
     // ================================================================ guided tutorial
 
@@ -136,24 +96,25 @@ public class BlackjackTableGame : MonoBehaviour
     private void StartTutorial()
     {
         if (CasinoBank.Credits < 5) CasinoBank.Win(500);
-        ClearAllBets();
+        ClearBet(false);
+        string chip = CasinoBank.Credits >= 25 ? "+25" : "+5";
         steps = new List<Step>
         {
             new Step("<b>Welcome to Blackjack!</b>\nBeat the dealer: get closer to <b>21</b> than him,\nwithout going over.", "NEXT"),
             new Step("<b>Card values</b>\n2 to 10 = their number.  J, Q, K = 10.\nAce = 1 or 11, whichever helps you.", "NEXT"),
-            new Step("These are <b>your chips</b>, on your right.\nWhite <b>1</b>, red <b>5</b>, blue <b>10</b>, green <b>25</b>, black <b>100</b>.", "NEXT", null, "chips"),
-            new Step("<b>Pick up a chip</b> and put it on the <b>gold circle</b>: that's your bet.\nDrop it close to the circle: it slides on by itself.\nGrab a chip in the middle of a stack to take the chips above it too.", "PLACE", null, "circle"),
-            new Step("Your chip is on the circle. You can add more chips.\nNow press <b>DEAL</b>.\nThe dealer gives you 2 cards, face up.", "DEAL", "dealt"),
+            new Step("First, place a bet.\nPress <b>BET</b>.", "BET"),
+            new Step("Pick your chips. You can only bet what you have.\nAdd a <b>" + chip.Substring(1) + "</b> chip.", chip),
+            new Step("Your chips are on the circle.\nPress <b>OK</b> to confirm your bet.", "OK"),
+            new Step("Now press <b>DEAL</b>.\nThe dealer gives you 2 cards, face up.", "DEAL", "dealt"),
             new Step("You have <b>12</b> (7 + 5).\nThe dealer shows a 10. His second card stays hidden\nuntil you finish.", "NEXT", null, "cards"),
             new Step("12 is low: you can safely take another card.\nPress <b>HIT</b>.", "HIT", "hit"),
             new Step("<b>20!</b> A very strong hand.\nKeep it: press <b>STAND</b>. Then the dealer plays.", "STAND", "resolved"),
             new Step("The dealer <b>must draw until 17</b>. He made 17, you had 20:\n<b>you win 1:1</b>. A Blackjack (Ace + 10 card) pays 3:2.\nOver 21 = you lose immediately.", "NEXT"),
-            new Step("<b>Tutorial complete!</b>\nPut chips on the circle to bet, DEAL to play, CLEAR to take them back,\nRULES to see this again, LEAVE to stand up. Good luck!", "NEXT"),
+            new Step("<b>Tutorial complete!</b>\nDrop your chips in the yellow circle, then A = DEAL.\nY = HIT, X = STAND, B = LEAVE. Good luck!", "NEXT"),
         };
         stepIndex = 0;
         waiting = false;
         phase = Phase.Betting;
-        homeDirty = true;
         RefreshUI();
     }
 
@@ -165,7 +126,7 @@ public class BlackjackTableGame : MonoBehaviour
         {
             stepIndex = -1;
             tutorialDone = true;
-            message = "Your turn! Put chips on the circle, then DEAL.";
+            message = "Your turn! Grab your chips and drop them in the yellow circle.";
         }
         RefreshUI();
     }
@@ -183,16 +144,16 @@ public class BlackjackTableGame : MonoBehaviour
         tutorialDone = true;
         forced.Clear();
         if (phase == Phase.PlayerTurn) message = "Tutorial skipped. Finish this hand: HIT or STAND.";
+        else if (phase == Phase.Picking) message = "Tutorial skipped. Add chips, then OK.";
         else
         {
             phase = Phase.Betting;
-            homeDirty = true;
-            message = bet > 0 ? "Tutorial skipped. Bet " + bet + ". Press DEAL to play." : "Tutorial skipped. Put chips on the circle, then DEAL.";
+            message = bet > 0 ? "Tutorial skipped. Bet " + bet + ". Press DEAL to play." : "Tutorial skipped. Grab your chips and drop them in the yellow circle.";
         }
         RefreshUI();
     }
 
-    // ================================================================ life cycle
+    // ================================================================ cycle de vie
 
     private void Start()
     {
@@ -205,29 +166,12 @@ public class BlackjackTableGame : MonoBehaviour
         for (int i = 0; i < slots.Length; i++)
             slotLabels[i] = slots[i] != null ? slots[i].GetComponentsInChildren<TMP_Text>(true) : new TMP_Text[0];
         message = "";
-
-        chipRoot = new GameObject("Player_Chips").transform;
-        chipRoot.SetParent(transform, false);
-        if (transform.parent != null)
-        {
-            var ring = transform.parent.Find("Bet_Circle") ?? transform.parent.Find("Cercle_Mise");   // (name before the translation)
-            if (ring != null) betRing = ring.GetComponent<Renderer>();
-        }
-        for (int t = 0; t < CasinoBank.ChipTypes; t++) piles[HomeKey(t)] = new List<TableChip>();
-        piles[BetKey] = new List<TableChip>();
-        CasinoBank.Changed += OnBankChanged;
-
         UpdateTotals();
         RefreshUI();
     }
 
-    private void OnDestroy() { CasinoBank.Changed -= OnBankChanged; }
-
-    private void OnBankChanged() { homeDirty = true; }
-
     private void Update()
     {
-        UpdateChips();
         if (frameOn)
         {
             float s = 1f + 0.06f * Mathf.Sin(Time.time * 7f);
@@ -239,16 +183,6 @@ public class BlackjackTableGame : MonoBehaviour
 
     private void LateUpdate()
     {
-        // chips carried on top of a held chip follow it
-        foreach (var c in chips)
-        {
-            if (!c.held || c.go == null) continue;
-            Transform h = c.go.transform;
-            for (int k = 0; k < c.riders.Count; k++)
-                if (c.riders[k].go != null)
-                    c.riders[k].go.transform.SetPositionAndRotation(h.position + h.up * (ChipThick * (k + 1)), h.rotation);
-        }
-
         // the totals always turn towards the player
         Camera cam = PlayerCamera();
         if (cam == null) return;
@@ -283,7 +217,6 @@ public class BlackjackTableGame : MonoBehaviour
         if (slotAction == null || i >= slotAction.Length || string.IsNullOrEmpty(slotAction[i])) return;
         string a = slotAction[i];
         if (a == "SKIP") { if (InTutorial && !waiting) SkipTutorial(); return; }
-        if (a == "DEAL" && BetOnCircle() <= 0) { message = "Put at least one chip on the circle first."; RefreshUI(); return; }
         if (InTutorial && (waiting || a != CurrentStep.action)) return;   // only the framed button responds
         Do(a);
         if (InTutorial && !waiting && a == CurrentStep.action)
@@ -301,11 +234,10 @@ public class BlackjackTableGame : MonoBehaviour
                 if (seatEyes != null) CasinoPlayer.Sit(seatEyes);
                 if (CasinoBank.Credits < 5) CasinoBank.Win(500);
                 if (!tutorialDone) { StartTutorial(); return; }
-                EnterBetting("Welcome back! Put chips on the circle, then DEAL.");
+                EnterBetting("Welcome back! Grab your chips and drop them in the yellow circle.");
                 break;
             case "LEAVE":
-                ClearAllBets();
-                DespawnChips();
+                ClearBet(true);
                 if (standSpot != null) CasinoPlayer.Stand(standSpot);
                 phase = Phase.Idle;
                 message = "";
@@ -314,13 +246,18 @@ public class BlackjackTableGame : MonoBehaviour
             case "RULES":
                 StartTutorial();
                 break;
-            case "CLEAR":
-                ClearAllBets();
-                EnterBetting("Your chips are back in front of you.");
+            case "BET":
+                phase = Phase.Picking;
+                message = "Add chips. You have " + CasinoBank.Credits + " credits.";
+                RefreshUI();
                 break;
-            case "REBET":
-                EnterBetting(Rebet(lastBet) ? "Same bet as last time: " + lastBet + ". Press DEAL to play."
-                                            : "Not enough chips to repeat your last bet.");
+            case "+5": AddBet(5); break;
+            case "+25": AddBet(25); break;
+            case "+100": AddBet(100); break;
+            case "ALLIN": SetBet(CasinoBank.Credits / 5 * 5); break;
+            case "CLEAR": ClearBet(true); RefreshUI(); break;
+            case "OK":
+                EnterBetting(bet > 0 ? "Bet " + bet + ". Press DEAL to play." : "No bet yet. Drop chips in the yellow circle.");
                 break;
             case "DEAL":
                 if (InTutorial) { forced.Clear(); foreach (int c in new[] { 6, 48, 17, 32, 46 }) forced.Enqueue(c); }   // 7, 10 | 5, 7 hidden | 8
@@ -332,351 +269,59 @@ public class BlackjackTableGame : MonoBehaviour
         }
     }
 
-    // ================================================================ bet (physical chips)
+    // ================================================================ physical chips (BlackjackChipBetting)
+    public bool AcceptsChips => !InTutorial && (phase == Phase.Betting || phase == Phase.Picking);
+    public int CurrentBet => bet;
 
-    private int BetOnCircle() => piles.TryGetValue(BetKey, out var p) ? p.Sum(c => c.Value) : 0;
-
-    private int FreeChipsValue() => Enumerable.Range(0, CasinoBank.ChipTypes).Sum(t => piles[HomeKey(t)].Count * CasinoBank.ChipValues[t]);
-
-    // Where chip number "index" of a stack sits: player's stacks on the right (one per colour, a new stack behind
-    // every HomePerColumn chips), or the bet circle.
-    private Vector3 PileSlot(string key, int index)
+    // a real chip dropped on the bet circle
+    public bool DropChip(int value)
     {
-        if (IsHome(key))
+        if (!AcceptsChips) return false;
+        if (bet + value > CasinoBank.Credits)
         {
-            int t = key[1] - '0', col = index / HomePerColumn, row = index % HomePerColumn;
-            Vector3 basePos = playerChips != null ? playerChips.position : transform.position;
-            return basePos + transform.right * ((t - 2) * 0.055f) + transform.forward * (col * 0.05f)
-                   + transform.up * (ChipThick * (row + 0.5f));
-        }
-        return betCircle.position + transform.up * (0.0005f + ChipThick * (index + 0.5f));
-    }
-
-    private Material ChipMaterial(int type)
-    {
-        if (type == 0)
-        {
-            if (whiteChipMaterial == null && chipMaterials != null && chipMaterials.Length > 0 && chipMaterials[0] != null)
-            {
-                whiteChipMaterial = new Material(chipMaterials[0]) { name = "Chip_White_Runtime" };
-                whiteChipMaterial.color = new Color(0.92f, 0.92f, 0.9f);
-                if (whiteChipMaterial.HasProperty("_BaseColor")) whiteChipMaterial.SetColor("_BaseColor", new Color(0.92f, 0.92f, 0.9f));
-            }
-            return whiteChipMaterial;
-        }
-        return chipMaterials != null && chipMaterials.Length >= type ? chipMaterials[type - 1] : null;   // 5 red, 10 blue, 25 green, 100 black
-    }
-
-    private TableChip SpawnChip(int type, Vector3 pos)
-    {
-        GameObject prefab = chipPrefab;
-#if UNITY_EDITOR
-        if (prefab == null) prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Casino/Prefabs/Chip.prefab");
-#endif
-        GameObject go;
-        if (prefab != null) go = Instantiate(prefab, pos, transform.rotation, chipRoot);
-        else
-        {
-            go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);   // no prefab: still works with the mouse, not with VR hands
-            go.transform.SetParent(chipRoot, false);
-            go.transform.SetPositionAndRotation(pos, transform.rotation);
-            go.AddComponent<Rigidbody>();
-        }
-        go.name = "Chip_" + CasinoBank.ChipValues[type];
-        go.transform.localScale = new Vector3(ChipDiameter, ChipThick / 2f, ChipDiameter);   // Unity cylinder is 2 units high
-        var mat = ChipMaterial(type);
-        var rend = go.GetComponent<MeshRenderer>();
-        if (mat != null && rend != null) rend.sharedMaterial = mat;
-        foreach (var label in go.GetComponentsInChildren<TMP_Text>(true))
-        {
-            label.text = CasinoBank.ChipValues[type].ToString();
-            label.color = type == 0 ? new Color(0.1f, 0.1f, 0.1f) : Color.white;
-        }
-        var c = new TableChip
-        {
-            go = go,
-            rb = go.GetComponent<Rigidbody>(),
-            grab = go.GetComponent<Grabbable>(),
-            cols = go.GetComponentsInChildren<Collider>(true),
-            type = type,
-        };
-        c.rb.isKinematic = true;   // chips stay neatly stacked; they only move when held or when the game moves them
-        c.rb.interpolation = RigidbodyInterpolation.None;
-        chips.Add(c);
-        return c;
-    }
-
-    private void DestroyChip(TableChip c)
-    {
-        chips.Remove(c);
-        if (c.pile != null && piles.TryGetValue(c.pile, out var p)) p.Remove(c);
-        if (c.go != null) Destroy(c.go);
-    }
-
-    private void DespawnChips()
-    {
-        foreach (var c in chips.ToList()) DestroyChip(c);
-        foreach (var p in piles.Values) p.Clear();
-        RecountBet();
-    }
-
-    // The player's stacks always show their chips (CasinoBank) minus the chips on the circle.
-    private void SyncHome()
-    {
-        homeDirty = false;
-        if (phase == Phase.Idle || !CasinoPlayer.Seated) return;
-        for (int t = 0; t < CasinoBank.ChipTypes; t++)
-        {
-            var home = piles[HomeKey(t)];
-            int onCircle = chips.Count(x => x.type == t && x.pile == BetKey);
-            int want = Mathf.Max(0, CasinoBank.ChipCount(t) - onCircle);
-            while (home.Count > want) DestroyChip(home[home.Count - 1]);
-            while (home.Count < want)
-            {
-                var c = SpawnChip(t, PileSlot(HomeKey(t), home.Count) + Vector3.up * 0.05f);
-                c.pile = HomeKey(t);
-                home.Add(c);
-            }
-            LayoutPile(HomeKey(t));
-        }
-        RefreshUI();
-    }
-
-    private bool IsHeld(TableChip c)
-    {
-        if (c.grab != null && c.grab.SelectingPointsCount > 0) return true;   // VR hand or controller
-#if UNITY_EDITOR
-        if (DesktopTestController.Held != null && DesktopTestController.Held == c.rb) return true;   // mouse (desktop mode)
-#endif
-        return false;
-    }
-
-    private void UpdateChips()
-    {
-        if (homeDirty && !chips.Any(x => x.held)) SyncHome();
-        foreach (var c in chips.ToList())
-        {
-            if (c.go == null) { chips.Remove(c); continue; }
-            bool h = IsHeld(c);
-            if (h && !c.held) PickUp(c);
-            else if (!h && c.held) Release(c);
-        }
-    }
-
-    // A chip is picked up: it leaves its stack, and the chips above it come along.
-    private void PickUp(TableChip c)
-    {
-        c.held = true;
-        if (c.move != null) { StopCoroutine(c.move); c.move = null; }
-        c.riders.Clear();
-        string from = c.pile;
-        if (from != null && piles.TryGetValue(from, out var pile))
-        {
-            int i = pile.IndexOf(c);
-            if (i >= 0)
-            {
-                int end = IsHome(from) ? Mathf.Min(pile.Count, (i / HomePerColumn + 1) * HomePerColumn) : pile.Count;
-                for (int k = i + 1; k < end; k++) c.riders.Add(pile[k]);
-                pile.RemoveRange(i, end - i);
-            }
-        }
-        c.pile = null;
-        foreach (var r in c.riders)
-        {
-            if (r.move != null) { StopCoroutine(r.move); r.move = null; }
-            r.pile = null;
-            SetCollidable(r, false);   // the chips on top don't block the hand or the mouse
-        }
-        if (from != null) LayoutPile(from);
-        RecountBet();
-        Click();
-        if (!InTutorial && phase == Phase.Betting)
-        {
-            int v = c.Value + c.riders.Sum(x => x.Value);
-            message = "Holding <b>" + v + "</b>. Drop it on the circle to bet, anywhere else to put it back.";
+            message = "Not enough credits for that chip (you have " + CasinoBank.Credits + ").";
             RefreshUI();
+            return false;
         }
+        AddBet(value);
+        phase = Phase.Betting;
+        message = "Bet <b>" + bet + "</b>. Drop more chips, or press DEAL.";
+        RefreshUI();
+        return true;
     }
 
-    // A chip is released: onto the circle if it is close enough (and betting is open), otherwise back home.
-    private void Release(TableChip c)
+    // ================================================================ bet
+
+    private void AddBet(int v)
     {
-        c.held = false;
-        var group = new List<TableChip> { c };
-        group.AddRange(c.riders);
-        c.riders.Clear();
-        foreach (var r in group) SetCollidable(r, true);
+        if (bet + v > CasinoBank.Credits) return;
+        SetBet(bet + v);
+    }
 
-        bool near = NearBet(c.go.transform.position);
-        if (near && phase == Phase.Betting)
-        {
-            foreach (var g in group) { g.pile = BetKey; piles[BetKey].Add(g); }
-            LayoutPile(BetKey);
-            RecountBet();
-            Click();
-            message = "Bet <b>" + bet + "</b>. Add more chips, or press DEAL to play.";
-            if (InTutorial && CurrentStep.action == "PLACE") NextStep();
-            else RefreshUI();
-            return;
-        }
-
-        var touched = new HashSet<string>();
-        foreach (var g in group) { g.pile = HomeKey(g.type); piles[g.pile].Add(g); touched.Add(g.pile); }
-        foreach (var k in touched) LayoutPile(k);
-        RecountBet();
-        if (near && phase != Phase.Betting) message = "No more bets during the hand.";
+    private void SetBet(int v)
+    {
+        bet = Mathf.Max(0, v);
+        if (betStack != null) Destroy(betStack);
+        betStack = bet > 0 ? MakeStack(bet, betCircle.position) : null;
+        if (betStack != null) StartCoroutine(Drop(betStack.transform));
+        Click();
+        message = "Bet " + bet + "  (you have " + CasinoBank.Credits + ")";
         RefreshUI();
     }
 
-    // Is a point above (or very close to) the bet circle?
-    private bool NearBet(Vector3 p)
+    private void ClearBet(bool slideBack)
     {
-        if (betCircle == null) return false;
-        Vector3 d = p - betCircle.position;
-        float height = Vector3.Dot(d, transform.up);
-        if (height < -0.05f || height > MaxDropHeight) return false;
-        return Vector3.ProjectOnPlane(d, transform.up).magnitude <= BetRadius;
+        bet = 0;
+        if (betStack == null) return;
+        if (slideBack) StartCoroutine(Slide(betStack.transform, playerChips.position, 0.35f, 0.03f, true));
+        else Destroy(betStack);
+        betStack = null;
     }
 
-    private static void SetCollidable(TableChip c, bool on)
+    private IEnumerator Drop(Transform t)
     {
-        if (c.cols == null) return;
-        foreach (var col in c.cols) if (col != null) col.enabled = on;
-    }
-
-    // Slides every chip of a stack to its place (the held ones stay in the hand).
-    private void LayoutPile(string key)
-    {
-        if (!piles.TryGetValue(key, out var pile)) return;
-        for (int i = 0; i < pile.Count; i++)
-        {
-            var c = pile[i];
-            if (c.held || c.go == null) continue;
-            if (c.move != null) StopCoroutine(c.move);
-            c.move = StartCoroutine(MoveChip(c, PileSlot(key, i)));
-        }
-        if (key == BetKey) UpdateBetLabel();
-    }
-
-    private IEnumerator MoveChip(TableChip c, Vector3 to)
-    {
-        Transform t = c.go.transform;
-        if (!c.rb.isKinematic) c.rb.linearVelocity = Vector3.zero;
-        c.rb.isKinematic = true;
-        Vector3 from = t.position;
-        Quaternion r0 = t.rotation, r1 = transform.rotation;
-        float arc = Mathf.Min(0.05f, Vector3.Distance(from, to) * 0.3f);
-        yield return Tween(0.2f, e =>
-        {
-            if (t == null) return;
-            t.SetPositionAndRotation(Vector3.Lerp(from, to, e) + Vector3.up * (Mathf.Sin(e * Mathf.PI) * arc), Quaternion.Slerp(r0, r1, e));
-        });
-        c.move = null;
-    }
-
-    // Amount written above the bet circle when it has chips.
-    private void UpdateBetLabel()
-    {
-        var pile = piles[BetKey];
-        if (pile.Count == 0)
-        {
-            if (betLabel != null) Destroy(betLabel.gameObject);
-            betLabel = null;
-            return;
-        }
-        if (betLabel == null)
-        {
-            var go = new GameObject("Bet_Amount", typeof(RectTransform));
-            go.transform.SetParent(chipRoot, false);
-            betLabel = go.AddComponent<TextMeshPro>();
-            betLabel.fontSize = 0.32f;
-            betLabel.fontStyle = FontStyles.Bold;
-            betLabel.alignment = TextAlignmentOptions.Center;
-            betLabel.color = new Color(1f, 0.85f, 0.3f);
-            betLabel.textWrappingMode = TextWrappingModes.NoWrap;
-            betLabel.rectTransform.sizeDelta = new Vector2(0.08f, 0.03f);
-        }
-        betLabel.text = pile.Sum(c => c.Value).ToString();
-        betLabel.transform.position = PileSlot(BetKey, pile.Count) + Vector3.up * 0.018f;
-        betLabel.transform.rotation = transform.rotation * Quaternion.Euler(50f, 0f, 0f);
-    }
-
-    private void RecountBet()
-    {
-        if (phase == Phase.Busy || phase == Phase.PlayerTurn) return;   // during a hand, "bet" is the committed bet
-        bet = BetOnCircle();
-        if (betLabel != null && bet <= 0) UpdateBetLabel();
-    }
-
-    // CLEAR: every chip on the circle goes back to the player's stacks.
-    private void ClearAllBets()
-    {
-        var pile = piles[BetKey];
-        var touched = new HashSet<string>();
-        foreach (var c in pile) { c.pile = HomeKey(c.type); piles[c.pile].Add(c); touched.Add(c.pile); }
-        pile.Clear();
-        UpdateBetLabel();
-        foreach (var k in touched) LayoutPile(k);
-        RecountBet();
-        if (touched.Count > 0) Click();
-    }
-
-    // REBET: the same amount on the circle, with the chips the player has (largest first).
-    private bool Rebet(int amount)
-    {
-        if (amount <= 0) return false;
-        int left = amount;
-        var taken = new List<TableChip>();
-        for (int t = CasinoBank.ChipTypes - 1; t >= 0 && left > 0; t--)
-        {
-            var home = piles[HomeKey(t)];
-            int used = 0;
-            while (left >= CasinoBank.ChipValues[t] && home.Count > used)
-            {
-                taken.Add(home[home.Count - 1 - used]);
-                used++;
-                left -= CasinoBank.ChipValues[t];
-            }
-        }
-        if (left > 0) return false;
-        foreach (var c in taken) { piles[c.pile].Remove(c); c.pile = BetKey; piles[BetKey].Add(c); }
-        for (int t = 0; t < CasinoBank.ChipTypes; t++) LayoutPile(HomeKey(t));
-        LayoutPile(BetKey);
-        RecountBet();
-        Click();
-        return true;
-    }
-
-    // DEAL: the chips on the circle are paid to the house (CasinoBank) and can't be picked up any more.
-    // They are grouped under one object (betStack) so the dealer can carry them.
-    private bool CommitBet()
-    {
-        var pile = piles[BetKey];
-        if (pile.Count == 0) return false;
-        var counts = new int[CasinoBank.ChipTypes];
-        foreach (var c in pile) counts[c.type]++;
-        if (!CasinoBank.TakeChips(counts)) return false;
-
-        var root = new GameObject("Bet_Chips").transform;
-        root.SetParent(transform, false);
-        root.position = betCircle.position;
-        for (int i = 0; i < pile.Count; i++)
-        {
-            var c = pile[i];
-            if (c.move != null) { StopCoroutine(c.move); c.move = null; }
-            c.go.transform.SetPositionAndRotation(PileSlot(BetKey, i), transform.rotation);
-            c.go.transform.SetParent(root, true);
-            SetCollidable(c, false);
-            if (c.grab != null) c.grab.enabled = false;
-            foreach (var t in c.go.GetComponentsInChildren<Transform>(true))
-                if (t != c.go.transform && t.name.StartsWith("ISDK")) t.gameObject.SetActive(false);   // no more grabbing
-            chips.Remove(c);
-        }
-        if (betLabel != null) betLabel.transform.SetParent(root, true);
-        betLabel = null;
-        pile.Clear();
-        betStack = root.gameObject;
-        return true;
+        Vector3 end = t.position;
+        yield return Tween(0.15f, e => t.position = end + Vector3.up * (0.04f * (1f - e)));
     }
 
     // ================================================================ a hand
@@ -684,9 +329,8 @@ public class BlackjackTableGame : MonoBehaviour
     private IEnumerator Round()
     {
         phase = Phase.Busy;
-        bet = BetOnCircle();
-        if (bet <= 0 || !CommitBet()) { bet = 0; phase = Phase.Betting; ClearAllBets(); EnterBetting("Not enough chips for this bet."); yield break; }
-        lastBet = bet;
+        if (bet <= 0 || !CasinoBank.TryBet(bet)) { EnterBetting("Not enough credits for this bet."); yield break; }
+        if (betStack == null) betStack = MakeStack(bet, betCircle.position);
         message = "Bets are placed...";
         RefreshUI();
 
@@ -802,11 +446,8 @@ public class BlackjackTableGame : MonoBehaviour
 
         string result = message;
         if (CasinoBank.Credits < 5) { CasinoBank.Win(500); result += " The house offers you 500 credits."; }
-        phase = Phase.Betting;
-        bet = 0;
-        SyncHome();   // the winnings become real chips in front of the player
-        bool again = lastBet > 0 && Rebet(lastBet);   // the same bet goes back on the circle for the next hand
-        EnterBetting(result + (again ? " Same bet? Press DEAL, or move chips to change it." : " Put chips on the circle, then DEAL."));
+        bet = 0;   // like a real table: every hand, you place your chips again
+        EnterBetting(result + " Drop chips in the yellow circle for the next hand.");
         Raise("resolved");
     }
 
@@ -1059,8 +700,7 @@ public class BlackjackTableGame : MonoBehaviour
 
     // the total's text sits on a small "..._Badge" panel (dark background) that turns towards the player
     private static Transform BadgeOf(TextMeshPro t) =>
-        t.transform.parent != null && (t.transform.parent.name.EndsWith("Badge") || t.transform.parent.name.StartsWith("Badge"))   // "Player_Badge" (before the translation: "Badge_Joueur")
-            ? t.transform.parent : t.transform;
+        t.transform.parent != null && t.transform.parent.name.EndsWith("Badge") ? t.transform.parent : t.transform;
 
     private static void SetBadge(TextMeshPro t, string text)
     {
@@ -1075,7 +715,6 @@ public class BlackjackTableGame : MonoBehaviour
     {
         phase = Phase.Betting;
         message = msg;
-        homeDirty = true;   // make sure the player's chips are on the table
         RefreshUI();
     }
 
@@ -1083,6 +722,7 @@ public class BlackjackTableGame : MonoBehaviour
     {
         switch (action)
         {
+            case "ALLIN": return "ALL IN";
             default: return action;
         }
     }
@@ -1090,23 +730,21 @@ public class BlackjackTableGame : MonoBehaviour
     private List<string> VisibleActions()
     {
         var list = new List<string>();
-        if (InTutorial)
-        {
-            if (!waiting)
-            {
-                if (CurrentStep.action != "PLACE") list.Add(CurrentStep.action);   // PLACE: done with a chip, no button
-                list.Add("SKIP");
-            }
-            return list;
-        }
+        if (InTutorial) { if (!waiting) { list.Add(CurrentStep.action); list.Add("SKIP"); } return list; }
+        int c = CasinoBank.Credits;
         switch (phase)
         {
             case Phase.Idle: list.Add("PLAY"); break;
             case Phase.Betting:
-                if (bet > 0) { list.Add("DEAL"); list.Add("CLEAR"); }
-                else if (lastBet > 0 && lastBet <= CasinoBank.Credits) list.Add("REBET");
-                list.Add("RULES");
+                // bets are made with the real chips (BlackjackChipBetting): no BET / RULES buttons here
+                if (bet > 0 && bet <= c) list.Add("DEAL");
                 list.Add("LEAVE");
+                break;
+            case Phase.Picking:
+                foreach (var (a, v) in new[] { ("+5", 5), ("+25", 25), ("+100", 100) }) if (bet + v <= c) list.Add(a);
+                if (c >= 5 && bet < c / 5 * 5) list.Add("ALLIN");
+                if (bet > 0) list.Add("CLEAR");
+                list.Add("OK");
                 break;
             case Phase.PlayerTurn: list.Add("HIT"); list.Add("STAND"); break;
         }
@@ -1136,10 +774,6 @@ public class BlackjackTableGame : MonoBehaviour
         {
             var targets = new List<Renderer>();
             if (CurrentStep.highlight == "cards") { foreach (var c in playerCards) targets.Add(c.GetComponent<Renderer>()); }
-            if (CurrentStep.highlight == "chips")
-                for (int t = 0; t < CasinoBank.ChipTypes; t++)
-                    foreach (var c in piles[HomeKey(t)]) if (c.go != null) targets.AddRange(c.go.GetComponentsInChildren<MeshRenderer>());
-            if (CurrentStep.highlight == "circle" && betRing != null) targets.Add(betRing);
             for (int i = 0; i < n; i++)
                 if (slotAction[i] == CurrentStep.action && CurrentStep.action != "NEXT") targets.AddRange(slots[i].GetComponentsInChildren<Renderer>());
             if (targets.Count == 0)   // NEXT: frame the NEXT button (not SKIP)
@@ -1157,7 +791,7 @@ public class BlackjackTableGame : MonoBehaviour
         if (InTutorial)
         {
             text = "<color=#FFD54A><size=70%>TUTORIAL  " + (stepIndex + 1) + " / " + steps.Count + "</size></color>\n" + CurrentStep.text;
-            if (!waiting) text += "\n<size=70%><color=#FFD54A>>> " + (CurrentStep.action == "PLACE" ? "Put a chip on the highlighted circle" : "Press the highlighted button") + "</color>   (SKIP to skip the tutorial)</size>";
+            if (!waiting) text += "\n<size=70%><color=#FFD54A>>> Press the highlighted button</color>   (SKIP to skip the tutorial)</size>";
             if (playerCards.Count > 0) text += "\n<size=70%>YOU " + PlayerText() + "     DEALER " + DealerText() + "</size>";
         }
         else if (phase == Phase.Idle)
@@ -1166,7 +800,7 @@ public class BlackjackTableGame : MonoBehaviour
         {
             text = "<b>" + message + "</b>";
             if (playerCards.Count > 0) text += "\nYOU <color=#FFD54A>" + PlayerText() + "</color>     DEALER <color=#FFD54A>" + DealerText() + "</color>";
-            text += "\n<size=75%>Bet <color=#FFD54A>" + bet + "</color>     Chips in front of you <color=#FFD54A>" + (phase == Phase.Betting ? FreeChipsValue() : CasinoBank.Credits) + "</color></size>";
+            text += "\n<size=75%>Bet <color=#FFD54A>" + bet + "</color>     Credits <color=#FFD54A>" + CasinoBank.Credits + "</color></size>";
         }
         if (screen != null) screen.text = text;
         if (screenMirror != null) screenMirror.text = text;

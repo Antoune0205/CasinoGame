@@ -121,7 +121,7 @@ public class SlotScreen : MonoBehaviour
         if (game.SeatEyes != null) CasinoPlayer.Sit(game.SeatEyes);
         FullScreen(game);
         bool desktopTest = GameObject.Find("[DesktopTestController]") != null;
-        if (XRSettings.isDeviceActive && !desktopTest) StartCoroutine(FitToHead());
+        if (!desktopTest) StartCoroutine(FitToHead());   // VR (the desktop test mode is off when a headset runs)
 
         realChips.Open(transform);
         if (CasinoBank.Credits <= 0) Say(NoChips);
@@ -234,13 +234,14 @@ public class SlotScreen : MonoBehaviour
     private IEnumerator FitToHead()
     {
         yield return null;
-        var cam = Camera.main;
-        if (cam == null) yield break;
+        var head = VrComfort.Head();
+        if (head == null) yield break;
         Vector3 p = transform.position;
-        p.y = Mathf.Clamp(cam.transform.position.y - 0.18f, 0.95f, 1.6f);
+        p.y = Mathf.Clamp(head.position.y - 0.18f, 0.95f, 2.2f);
         transform.position = p;
+        transform.rotation = Quaternion.LookRotation(transform.position - head.position, Vector3.up);
         var backdrop = visual.transform.Find("Backdrop");
-        if (backdrop != null) backdrop.position = cam.transform.position;   // the dark sphere around the real head
+        if (backdrop != null) backdrop.position = head.position;   // the dark sphere around the real head
     }
 
     public void Exit()
@@ -353,7 +354,7 @@ public class SlotScreen : MonoBehaviour
 
     private void HandleShortcuts()
     {
-        if (spinning) return;
+        if (spinning || TableMenu.Active) return;
         var kb = UnityEngine.InputSystem.Keyboard.current;
         ReadXrButtons(out bool xrA, out bool xrB);
         bool play = (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
@@ -366,8 +367,22 @@ public class SlotScreen : MonoBehaviour
         }
         else if (play)
         {
+            // with a VIP chip next to the barman, A is for the barman (BarInteractive), not for the machines
+            if (CasinoBank.HasVipChip)
+            {
+                var bar = FindAnyObjectByType<BarInteractive>();
+                var h = VrComfort.Head();
+                if (bar != null && bar.barman != null && h != null && Flat(bar.barman.position - h.position) < 3f) return;
+            }
+            // the closest of: a slot machine, an ATM
             var near = MachineInFront();
-            if (near != null) near.Play();   // same as pressing its PLAY button
+            var atm = AtmInFront();
+            var head = VrComfort.Head();
+            float dm = near != null && head != null ? Flat(near.transform.position - head.position) : float.MaxValue;
+            float da = atm != null && head != null ? Flat(atm.transform.position - head.position) : float.MaxValue;
+            if (atm != null && da <= dm) atm.Enter();
+            else if (near != null) near.Play();   // same as pressing its PLAY button
+            else Debug.Log("[Slots] PLAY pressed but no slot machine or ATM within 3 m in front of you.");
         }
     }
 
@@ -384,20 +399,36 @@ public class SlotScreen : MonoBehaviour
         lastA = a; lastB = b;
     }
 
+    private static float Flat(Vector3 v) { v.y = 0f; return v.magnitude; }
+
+    // an ATM of the casino within 2.5 m in front of the player (A / Enter = go to the ATM room)
+    private static AtmEntrance AtmInFront()
+    {
+        var head = VrComfort.Head();
+        if (head == null) return null;
+        Vector3 fwd = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
+        foreach (var atm in FindObjectsByType<AtmEntrance>(FindObjectsSortMode.None))
+        {
+            Vector3 to = atm.transform.position - head.position; to.y = 0f;
+            if (to.magnitude < 2.5f && Vector3.Dot(to.normalized, fwd) > 0f) return atm;
+        }
+        return null;
+    }
+
     // the closest playable machine within 2.5 m, roughly in front of the player
     private static SlotMachinePlay MachineInFront()
     {
-        var cam = Camera.main;
-        if (cam == null) return null;
-        Vector3 eye = cam.transform.position;
-        Vector3 fwd = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
+        var head = VrComfort.Head();
+        if (head == null) return null;
+        Vector3 eye = head.position;
+        Vector3 fwd = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
         SlotMachinePlay best = null;
-        float bestD = 2.5f;
+        float bestD = 3f;
         foreach (var g in FindObjectsByType<SlotMachinePlay>(FindObjectsSortMode.None))
         {
             Vector3 to = g.transform.position - eye; to.y = 0f;
             float d = to.magnitude;
-            if (d > bestD || (d > 0.3f && Vector3.Dot(to / d, fwd) < 0.3f)) continue;
+            if (d > bestD || (d > 0.3f && Vector3.Dot(to / d, fwd) < 0f)) continue;
             bestD = d; best = g;
         }
         return best;

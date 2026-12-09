@@ -198,7 +198,7 @@ public static class CasinoBlackjackScene
         game.playerChips = Marker(g, "Player_Chips", new Vector3(0.22f, H + 0.001f, -0.62f), Quaternion.identity);
         game.chipTray = Marker(g, "Dealer_Chips", new Vector3(0.12f, H + 0.026f, -0.07f), Quaternion.identity);
         game.chipMaterials = chipMats;
-        CasinoRouletteChips.AssignChipAssets(game);   // grabbable chips for betting
+        // betting chips: BlackjackChipBetting (added at runtime) uses the roulette's chip prefab
         game.seatEyes = Marker(g, "Seated_Eyes", eyes, Quaternion.Euler(20f, 0f, 0f));
         game.standSpot = Marker(g, "Stand_Spot", new Vector3(0f, 0f, -R - 0.5f), Quaternion.identity);
         game.screen = info;

@@ -8,6 +8,8 @@ using UnityEngine;
 public static class CasinoPlayer
 {
     public static bool Seated { get; private set; }
+    // where the eyes should be while seated (used by PlayerHeight to put the hands at table height)
+    public static Transform SeatPose { get; private set; }
 
     // (target pose, seated?): when seated, the pose is the eyes' pose; when standing, the feet's.
     public static event Action<Transform, bool> Moved;
@@ -15,6 +17,7 @@ public static class CasinoPlayer
     public static void Sit(Transform eyes)
     {
         Seated = true;
+        SeatPose = eyes;
         SetTeleport(false);
         MoveRig(eyes);
         Moved?.Invoke(eyes, true);
@@ -48,5 +51,5 @@ public static class CasinoPlayer
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetOnPlay() { Seated = false; Moved = null; }
+    private static void ResetOnPlay() { Seated = false; SeatPose = null; Moved = null; }
 }

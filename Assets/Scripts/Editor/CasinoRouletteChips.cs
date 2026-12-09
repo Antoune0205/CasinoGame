@@ -28,7 +28,6 @@ public static class CasinoRouletteChips
             return;
         }
         foreach (var game in games) AssignChipAssets(game);
-        foreach (var table in tables) AssignChipAssets(table);
         int removed = DeleteOldChips();
 
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
@@ -42,15 +41,6 @@ public static class CasinoRouletteChips
     internal static void AssignChipAssets(RouletteTableGame game)
     {
         Undo.RecordObject(game, "Roulette chips");
-        game.chipPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ChipPrefabPath);
-        game.whiteChipMaterial = AssetDatabase.LoadAssetAtPath<Material>(WhiteChipPath);
-        if (game.chipPrefab == null) Debug.LogError("[Casino] Chip prefab not found: " + ChipPrefabPath);
-        EditorUtility.SetDirty(game);
-    }
-
-    internal static void AssignChipAssets(BlackjackTableGame game)
-    {
-        Undo.RecordObject(game, "Blackjack chips");
         game.chipPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ChipPrefabPath);
         game.whiteChipMaterial = AssetDatabase.LoadAssetAtPath<Material>(WhiteChipPath);
         if (game.chipPrefab == null) Debug.LogError("[Casino] Chip prefab not found: " + ChipPrefabPath);

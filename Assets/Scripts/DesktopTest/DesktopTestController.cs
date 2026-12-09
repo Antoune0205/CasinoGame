@@ -42,52 +42,35 @@ public class DesktopTestController : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Init()
     {
-        if (!Enabled) return;
+        if (!Enabled || HeadsetRunning()) return;   // headset active -> do nothing
         var go = new GameObject("[DesktopTestController]");
         DontDestroyOnLoad(go);
         go.AddComponent<DesktopTestController>();
     }
 
-    // With OpenXR (Quest Link / Air Link / XR Simulator) the headset only becomes "active" a few frames
-    // after Play starts: checking at the very first frame wrongly concluded "no headset" and the keyboard
-    // camera replaced the VR one (VR buttons and hands then did nothing). So: wait, then decide.
-    private const float HeadsetWait = 2f;
-    private bool ready;
-
-    public static bool HeadsetActive()
+    // A headset is really in use: the XR head is tracked. (XRSettings.isDeviceActive is not reliable here:
+    // it can be false for a moment at start-up with a headset, and true on a PC with Link but no headset.)
+    public static bool HeadsetRunning()
     {
-        if (XRSettings.isDeviceActive) return true;
-        var displays = new List<XRDisplaySubsystem>();
-        SubsystemManager.GetSubsystems(displays);
-        foreach (var d in displays) if (d.running) return true;
-        return false;
+        var head = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(XRNode.Head);
+        return head.isValid && head.TryGetFeatureValue(UnityEngine.XR.CommonUsages.isTracked, out bool tracked) && tracked;
     }
 
-    private System.Collections.IEnumerator Start()
-    {
-        float until = Time.realtimeSinceStartup + HeadsetWait;
-        while (Time.realtimeSinceStartup < until)
-        {
-            if (HeadsetActive()) { Destroy(gameObject); yield break; }   // VR: leave the Meta rig alone
-            yield return null;
-        }
-        Setup();
-    }
-
-    // Headset connected while already in keyboard mode: give the scene back to the VR rig.
-    private void ReleaseToHeadset()
+    // The headset became active after start-up: give the scene back to the VR rig and remove the desktop mode.
+    private void StandDown()
     {
         foreach (var b in disabled) if (b != null) b.enabled = true;
         disabled.Clear();
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
+        Debug.Log("[DesktopTest] Headset detected: desktop test mode turned off.");
         Destroy(gameObject);
     }
 
-    private void Setup()
+    private void Awake()
     {
-        ready = true;
         cam = gameObject.AddComponent<Camera>();
+        cam.stereoTargetEye = StereoTargetEyeMask.None;   // never drawn in a headset, only on the PC screen
         cam.nearClipPlane = 0.05f;
         cam.fieldOfView = 75f;   // wider, closer to a VR headset
         cam.depth = 100;
@@ -184,10 +167,9 @@ public class DesktopTestController : MonoBehaviour
 
     private void Update()
     {
-        if (!ready) return;
-        if (Time.frameCount % 30 == 0 && HeadsetActive()) { ReleaseToHeadset(); return; }
         var kb = Keyboard.current;
         var mouse = Mouse.current;
+        if (HeadsetRunning()) { StandDown(); return; }
         if (takeOverIn > 0 && --takeOverIn == 0) TakeOverScene();
         if (kb == null || mouse == null) return;
 
@@ -208,6 +190,10 @@ public class DesktopTestController : MonoBehaviour
         foreach (var b in disabled) if (b != null && b.enabled) b.enabled = false;
 
         if (kb.f1Key.wasPressedThisFrame) showHelp = !showHelp;
+
+        // Test shortcuts: F5 = in front of the blackjack table, F6 = in front of the roulette table.
+        if (!seated && kb.f5Key.wasPressedThisFrame) TeleportTo(new Vector3(-4f, 1.6f, 7f));
+        if (!seated && kb.f6Key.wasPressedThisFrame) TeleportTo(new Vector3(3.6f, 1.6f, 7f));
 
         // Look: mouse captured, or right click held.
         if (locked || mouse.rightButton.isPressed)
@@ -241,6 +227,13 @@ public class DesktopTestController : MonoBehaviour
         }
         if (mouse.leftButton.wasReleasedThisFrame) Drop();
         if (held != null) Carry(kb.eKey.isPressed);
+    }
+
+    private void TeleportTo(Vector3 p)
+    {
+        transform.position = p;
+        yaw = 0f; pitch = 20f;
+        transform.rotation = Quaternion.Euler(pitch, yaw, 0);
     }
 
     // Left click on a grabbable object (chip, card, glass): pick it up until the button is released.
@@ -386,7 +379,6 @@ public class DesktopTestController : MonoBehaviour
 
     private void OnGUI()
     {
-        if (!ready) return;
         if (Cursor.lockState == CursorLockMode.Locked)
         {
             float cx = Screen.width / 2f, cy = Screen.height / 2f;
