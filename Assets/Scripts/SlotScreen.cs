@@ -94,7 +94,7 @@ public class SlotScreen : MonoBehaviour
         if (game.SeatEyes != null) CasinoPlayer.Sit(game.SeatEyes);
         FullScreen(game);
         bool desktopTest = GameObject.Find("[DesktopTestController]") != null;
-        if (XRSettings.isDeviceActive && !desktopTest) StartCoroutine(FitToHead());
+        if (!desktopTest) StartCoroutine(FitToHead());   // VR (the desktop test mode is off when a headset runs)
 
         while (betIndex > 0 && Bets[betIndex] > CasinoBank.Credits) betIndex--;
         if (CasinoBank.Credits <= 0) Say(NoChips);

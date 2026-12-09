@@ -42,15 +42,35 @@ public class DesktopTestController : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Init()
     {
-        if (!Enabled || XRSettings.isDeviceActive) return;   // headset active -> do nothing
+        if (!Enabled || HeadsetRunning()) return;   // headset active -> do nothing
         var go = new GameObject("[DesktopTestController]");
         DontDestroyOnLoad(go);
         go.AddComponent<DesktopTestController>();
     }
 
+    // A headset is really in use: the XR head is tracked. (XRSettings.isDeviceActive is not reliable here:
+    // it can be false for a moment at start-up with a headset, and true on a PC with Link but no headset.)
+    public static bool HeadsetRunning()
+    {
+        var head = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(XRNode.Head);
+        return head.isValid && head.TryGetFeatureValue(UnityEngine.XR.CommonUsages.isTracked, out bool tracked) && tracked;
+    }
+
+    // The headset became active after start-up: give the scene back to the VR rig and remove the desktop mode.
+    private void StandDown()
+    {
+        foreach (var b in disabled) if (b != null) b.enabled = true;
+        disabled.Clear();
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+        Debug.Log("[DesktopTest] Headset detected: desktop test mode turned off.");
+        Destroy(gameObject);
+    }
+
     private void Awake()
     {
         cam = gameObject.AddComponent<Camera>();
+        cam.stereoTargetEye = StereoTargetEyeMask.None;   // never drawn in a headset, only on the PC screen
         cam.nearClipPlane = 0.05f;
         cam.fieldOfView = 75f;   // wider, closer to a VR headset
         cam.depth = 100;
@@ -149,6 +169,7 @@ public class DesktopTestController : MonoBehaviour
     {
         var kb = Keyboard.current;
         var mouse = Mouse.current;
+        if (HeadsetRunning()) { StandDown(); return; }
         if (takeOverIn > 0 && --takeOverIn == 0) TakeOverScene();
         if (kb == null || mouse == null) return;
 

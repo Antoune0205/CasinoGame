@@ -63,7 +63,7 @@ public class BlackoutSequence : MonoBehaviour
     private IEnumerator Sequence()
     {
         var cam = Camera.main != null ? Camera.main.transform : null;
-        bool vr = UnityEngine.XR.XRSettings.isDeviceActive && GameObject.Find("[DesktopTestController]") == null;
+        bool vr = GameObject.Find("[DesktopTestController]") == null;   // no desktop test mode = headset
         var heart = Heartbeat();
         audioSrc.clip = heart; audioSrc.loop = true; audioSrc.volume = 0.8f; audioSrc.Play();
 
