@@ -73,7 +73,9 @@ public class DesktopMode : MonoBehaviour
         // starting point = position of the VR rig, then it is disabled
         Vector3 start = Vector3.zero;
         Quaternion rot = Quaternion.identity;
-        var rig = GameObject.Find("OVRCameraRig");
+        // le rig VR (Building Block "Camera Rig" ou ancien OVRCameraRig) : trouve par son composant, pas par son nom
+        var rigComp = FindAnyObjectByType<OVRCameraRig>();
+        var rig = rigComp != null ? rigComp.gameObject : null;
         if (rig != null)
         {
             start = rig.transform.position;

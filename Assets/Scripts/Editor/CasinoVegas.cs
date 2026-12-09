@@ -805,7 +805,7 @@ public static class CasinoVegas
         else Debug.LogWarning("[Casino] No teleport area to copy: the forecourt can only be reached on foot.");
 
         // arriving outside, facing the casino
-        var rig = GameObject.Find("OVRCameraRig");
+        var rig = Object.FindAnyObjectByType<OVRCameraRig>()?.gameObject;   // "Camera Rig" Building Block or old rig
         if (rig != null)
         {
             Undo.RecordObject(rig.transform, "Spawn");
@@ -971,7 +971,20 @@ public static class CasinoVegas
         m.SetTriangles(tris, 0);
         m.RecalculateNormals();
         string path = MeshDir + "/" + name + ".asset";
-        AssetDatabase.DeleteAsset(path);
+        // Update the existing asset in place: deleting and re-creating it (as before) broke every object already
+        // using it, e.g. the west fountain lost its pool and LED ring when the east one was built.
+        var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+        if (existing != null)
+        {
+            existing.Clear();
+            existing.SetVertices(v);
+            existing.SetTriangles(tris, 0);
+            existing.RecalculateNormals();
+            existing.RecalculateBounds();
+            EditorUtility.SetDirty(existing);
+            Object.DestroyImmediate(m);
+            return existing;
+        }
         AssetDatabase.CreateAsset(m, path);
         return m;
     }

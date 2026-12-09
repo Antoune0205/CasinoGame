@@ -214,7 +214,7 @@ public static class CasinoExpansion
         if (tr != null) { Undo.RecordObject(tr.transform, "Felt"); tr.transform.position = new Vector3(0f, 0.005f, -11.6f); }
 
         // player's starting point: in the hall, facing the casino entrance
-        var rig = GameObject.Find("OVRCameraRig");
+        var rig = Object.FindAnyObjectByType<OVRCameraRig>()?.gameObject;   // "Camera Rig" Building Block or old rig
         if (rig != null)
         {
             Undo.RecordObject(rig.transform, "Spawn");

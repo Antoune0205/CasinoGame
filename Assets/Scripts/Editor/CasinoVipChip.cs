@@ -169,7 +169,7 @@ public static class CasinoVipChip
             Undo.DestroyObjectImmediate(old);
 
         // 1.2 m in front of the player start, on the floor.
-        var rig = GameObject.Find("OVRCameraRig");
+        var rig = Object.FindAnyObjectByType<OVRCameraRig>()?.gameObject;   // Building Block "Camera Rig" ou ancien rig
         Vector3 start = rig != null ? rig.transform.position : Vector3.zero;
         Vector3 fwd = rig != null ? Vector3.ProjectOnPlane(rig.transform.forward, Vector3.up).normalized : Vector3.forward;
         if (fwd == Vector3.zero) fwd = Vector3.forward;

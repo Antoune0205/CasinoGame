@@ -12,7 +12,7 @@ GameObject:
   - component: {fileID: 3347372479220868621}
   - component: {fileID: 417674802028341526}
   m_Layer: 0
-  m_Name: Valeur
+  m_Name: Value
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -196,7 +196,7 @@ GameObject:
   - component: {fileID: 9169588816395057424}
   - component: {fileID: 882923763899852746}
   m_Layer: 0
-  m_Name: Jeton
+  m_Name: Chip
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -360,7 +360,7 @@ GameObject:
   - component: {fileID: 7112942453676426978}
   - component: {fileID: 8123450976128048843}
   m_Layer: 0
-  m_Name: Valeur_Dessous
+  m_Name: Value_Underside
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

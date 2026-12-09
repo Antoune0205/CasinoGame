@@ -81,28 +81,11 @@ public static class CasinoBlackjackScene
         Debug.Log("[Casino] Disabled: " + string.Join(", ", hide.Select(g => g.name)));
     }
 
-    // The grabbable chips and the CHIP button (project requirements) move to the new table.
+    // The old loose chips and the CHIP button (which spawned more chips) are removed: the table's game now gives
+    // the player their own grabbable chips (BlackjackTableGame).
     private static void MoveCriteriaProps(Transform crit, Transform root, float H)
     {
-        var chips = crit.Find("Chips");
-        if (chips != null)
-        {
-            int i = 0;
-            foreach (Transform c in chips)
-            {
-                Undo.RecordObject(c, "Move");
-                c.position = root.TransformPoint(new Vector3(0.36f + 0.055f * i, H + 0.02f, -0.4f));
-                i++;
-            }
-        }
-        var btn = crit.Find("Deal_Button");
-        if (btn != null)
-        {
-            Undo.RecordObject(btn, "Move");
-            btn.position = root.TransformPoint(new Vector3(0.6f, H + 0.06f, -0.3f));   // same orientation as before
-        }
-        var spawn = crit.Find("SpawnPoint_Chip");
-        if (spawn != null) { Undo.RecordObject(spawn, "Move"); spawn.position = root.TransformPoint(new Vector3(0.5f, H + 0.15f, -0.3f)); }
+        CasinoRouletteChips.DeleteOldChips();
     }
 
     // ================================================================ table, dealer, buttons
@@ -164,12 +147,7 @@ public static class CasinoBlackjackScene
             AssetDatabase.LoadAssetAtPath<Material>("Assets/Casino/Materials/Green_Chip.mat"),
             AssetDatabase.LoadAssetAtPath<Material>("Assets/Casino/Materials/Black_Chip.mat"),
         };
-        for (int i = 0; i < 8; i++)
-        {
-            var stack = CasinoDecor.Prim(root, PrimitiveType.Cylinder, "Stack_" + i,
-                new Vector3(-0.19f + i * 0.054f, H + 0.049f, -0.07f), new Vector3(0.039f, 0.025f, 0.039f), chipMats[i % 4] ?? black);
-            Object.DestroyImmediate(stack.GetComponent<Collider>());
-        }
+        // (no decorative chip stacks in the tray: the only chips on the table are the player's)
 
         // -- stools: the player's in the center, two free seats
         var stools = CasinoDecor.Group(root, "Stools");
@@ -220,6 +198,7 @@ public static class CasinoBlackjackScene
         game.playerChips = Marker(g, "Player_Chips", new Vector3(0.22f, H + 0.001f, -0.62f), Quaternion.identity);
         game.chipTray = Marker(g, "Dealer_Chips", new Vector3(0.12f, H + 0.026f, -0.07f), Quaternion.identity);
         game.chipMaterials = chipMats;
+        CasinoRouletteChips.AssignChipAssets(game);   // grabbable chips for betting
         game.seatEyes = Marker(g, "Seated_Eyes", eyes, Quaternion.Euler(20f, 0f, 0f));
         game.standSpot = Marker(g, "Stand_Spot", new Vector3(0f, 0f, -R - 0.5f), Quaternion.identity);
         game.screen = info;
