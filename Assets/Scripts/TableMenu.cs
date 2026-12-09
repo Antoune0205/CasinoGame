@@ -107,8 +107,8 @@ public class TableMenu : MonoBehaviour
     }
 
     // ------------------------------------------------------------------ tables: buttons only, no menu
-    private static readonly string[] MainPriority = { "DEAL", "HIT", "SPIN", "NEXT", "PLAY", "OK" };
-    private static readonly HashSet<string> NotMain = new HashSet<string> { "LEAVE", "RULES", "SKIP", "STAND", "VIEW", "CLEAR", "CLEAR ALL", "CLEARALL" };
+    private static readonly string[] MainPriority = { "DEAL", "SPIN", "NEXT", "PLAY", "OK" };
+    private static readonly HashSet<string> NotMain = new HashSet<string> { "LEAVE", "RULES", "SKIP", "STAND", "HIT", "VIEW", "CLEAR", "CLEAR ALL", "CLEARALL" };
 
     private void NearTable(MonoBehaviour t, Transform seat, Transform head)
     {
@@ -140,16 +140,17 @@ public class TableMenu : MonoBehaviour
         if (back) { if (!PressSlot(t, "LEAVE")) CasinoPlayer.Stand(SeatOf(t)); return; }
         if (ok && main != null) PressSlot(t, main);
         else if (padX && alt != null) PressSlot(t, alt);
+        else if (padY && labels.Contains("HIT")) PressSlot(t, "HIT");
 
         string hint = "<size=80%><color=#C8C8D8>" + (main != null ? "<b>A</b>: " + main + "    " : "")
-                      + (alt != null ? "<b>X</b>: " + alt + "    " : "") + "<b>B</b>: LEAVE"
+                      + (labels.Contains("HIT") ? "<b>Y</b>: HIT    " : "") + (alt != null ? "<b>X</b>: " + alt + "    " : "") + "<b>B</b>: LEAVE"
                       + (t is BlackjackTableGame || t is RouletteTableGame ? "\nBet: <b>grab your chips</b> (grip or trigger) and drop them on the table" : "")
                       + "</color></size>";
         ComputeAnchors(TableTitle(t));
         messagePanel.ShowAt("<size=130%><color=#FFD24A>" + TableTitle(t) + "</color></size>\n" + TableMessage(t) + "\n" + hint, msgPos, msgRot);
     }
 
-    private bool padA, padB, padX, lastX;
+    private bool padA, padB, padX, lastX, padY, lastY;
     private float padCooldown;
     private void ReadPad(out bool ok, out bool back, out int dy, out int dx)
     {
@@ -162,15 +163,18 @@ public class TableMenu : MonoBehaviour
             if (kb.downArrowKey.wasPressedThisFrame) dy = 1;
             if (kb.upArrowKey.wasPressedThisFrame) dy = -1;
         }
-        padX = false;
+        padX = false; padY = false;
         var left = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.LeftHand);
         if (left.isValid)
         {
             left.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool x);   // X on the left controller
+            left.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool y);   // Y on the left controller
             padX = x && !lastX;
-            lastX = x;
+            padY = y && !lastY;
+            lastX = x; lastY = y;
         }
         if (kb != null && kb.tabKey.wasPressedThisFrame) padX = true;   // keyboard: Tab = X
+        if (kb != null && kb.hKey.wasPressedThisFrame) padY = true;     // keyboard: H = Y (HIT)
         var right = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.RightHand);
         if (!right.isValid) return;
         right.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool a);

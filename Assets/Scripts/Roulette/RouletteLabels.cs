@@ -42,8 +42,10 @@ public class RouletteLabels : MonoBehaviour
                 if (old != null) old.enabled = false;
             }
 
-            Vector3 size = spot.lossyScale;
-            float sx = Mathf.Abs(size.x), sz = Mathf.Abs(size.z);
+            // world size and top of the box, from its renderer (works whatever the box's own axes are)
+            var rend = spot.GetComponent<Renderer>();
+            Bounds bb = rend != null ? rend.bounds : new Bounds(spot.position, new Vector3(0.05f, 0.002f, 0.05f));
+            float sx = bb.size.x, sz = bb.size.z;
             float small = Mathf.Max(Mathf.Min(sx, sz), 0.02f), big = Mathf.Max(sx, sz);
             bool number = int.TryParse(id, out _);
 
@@ -57,16 +59,14 @@ public class RouletteLabels : MonoBehaviour
             t.enableAutoSizing = true;
             t.fontSizeMin = 0.05f;
             t.fontSizeMax = number ? small * 9f : small * 6f;
-            t.rectTransform.sizeDelta = new Vector2(big * 0.92f, small * 0.92f);
-            // 3 mm above the top of the box (no flickering), flat, the top of the letters away from the player
-            t.transform.position = spot.position + spot.up * (Mathf.Abs(size.y) * 0.5f + 0.003f);
-            Vector3 away = Vector3.ProjectOnPlane(spot.position - seat, spot.up);
-            if (away.sqrMagnitude < 1e-4f) away = spot.forward;
-            // the long side of the box across the view: turn the text if the box is long the other way
-            Vector3 longAxis = sx >= sz ? spot.right : spot.forward;
-            if (Mathf.Abs(Vector3.Dot(longAxis.normalized, away.normalized)) > 0.7f)
-                t.rectTransform.sizeDelta = new Vector2(small * 0.92f, big * 0.92f);
-            t.transform.rotation = Quaternion.LookRotation(-spot.up, away);
+            // on top of the box (3 mm above its highest point), lying flat, facing up
+            t.transform.position = new Vector3(bb.center.x, bb.max.y + 0.003f, bb.center.z);
+            Vector3 away = spot.position - seat; away.y = 0f;
+            if (away.sqrMagnitude < 1e-4f) away = Vector3.forward;
+            away.Normalize();
+            bool longAcross = Mathf.Abs(away.x) > Mathf.Abs(away.z) ? sz >= sx : sx >= sz;   // long side across the view?
+            t.rectTransform.sizeDelta = longAcross ? new Vector2(big * 0.92f, small * 0.92f) : new Vector2(small * 0.92f, big * 0.92f);
+            t.transform.rotation = Quaternion.LookRotation(Vector3.down, away);
             made++;
         }
         Debug.Log("[Roulette] " + made + " yellow box labels.");

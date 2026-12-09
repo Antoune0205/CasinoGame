@@ -9,7 +9,8 @@ using UnityEngine.SceneManagement;
 // The games ask SimpleGrab.IsHeld(rigidbody) to know if a chip is in the player's hand.
 public class SimpleGrab : MonoBehaviour
 {
-    private const float Reach = 0.09f;   // distance controller <-> object to catch it
+    private const float Reach = 0.09f;   // distance controller <-> object to catch it by touching it
+    private const float RayLength = 3f;  // or point at it with the ray (yellow line) from up to 3 m
 
     private class Hand
     {
@@ -19,6 +20,8 @@ public class SimpleGrab : MonoBehaviour
         public bool heldWasKinematic;
         public Vector3 localPos;
         public Quaternion localRot;
+        public LineRenderer line;
+        public Rigidbody target;   // what the ray points at
     }
 
     private static readonly HashSet<Rigidbody> heldBodies = new HashSet<Rigidbody>();
@@ -66,6 +69,7 @@ public class SimpleGrab : MonoBehaviour
         }
         bool down = grip || trig;
 
+        if (h.held == null) Aim(h, anchor); else if (h.line != null) h.line.enabled = false;
         if (down && !h.was && h.held == null) TryCatch(h, anchor);
         if (h.held != null)
         {
@@ -92,13 +96,68 @@ public class SimpleGrab : MonoBehaviour
             float d = Vector3.Distance(c.ClosestPoint(anchor.position), anchor.position);
             if (d < bestD) { bestD = d; best = rb; }
         }
+        bool fromRay = false;
+        if (best == null && h.target != null) { best = h.target; fromRay = true; }
         if (best == null) return;
         h.held = best;
         h.heldWasKinematic = best.isKinematic;
         best.isKinematic = true;
-        h.localPos = anchor.InverseTransformPoint(best.position);
-        h.localRot = Quaternion.Inverse(anchor.rotation) * best.rotation;
+        if (fromRay)
+        {
+            // pulled into the hand, flat, 6 cm in front of the controller
+            h.localPos = new Vector3(0f, 0f, 0.06f);
+            h.localRot = Quaternion.Inverse(anchor.rotation) * Quaternion.Euler(0f, anchor.eulerAngles.y, 0f);
+        }
+        else
+        {
+            h.localPos = anchor.InverseTransformPoint(best.position);
+            h.localRot = Quaternion.Inverse(anchor.rotation) * best.rotation;
+        }
         heldBodies.Add(best);
+    }
+
+    // the ray: thin white line, yellow when it points at something that can be grabbed
+    private void Aim(Hand h, Transform anchor)
+    {
+        if (h.line == null) h.line = MakeLine(h.node == UnityEngine.XR.XRNode.LeftHand ? "Grab_Ray_Left" : "Grab_Ray_Right");
+        h.target = null;
+        Vector3 o = anchor.position, d = anchor.forward;
+        float end = 0.6f;
+        RaycastHit best = default;
+        float bestDist = float.MaxValue;
+        foreach (var hit in Physics.SphereCastAll(o, 0.02f, d, RayLength, ~0, QueryTriggerInteraction.Collide))
+        {
+            var rb = hit.rigidbody;
+            if (rb == null || heldBodies.Contains(rb)) continue;
+            if (rb.GetComponentInParent<Grabbable>() == null && rb.GetComponentInChildren<Grabbable>() == null) continue;
+            if (hit.distance < bestDist) { bestDist = hit.distance; best = hit; }
+        }
+        if (bestDist < float.MaxValue) { h.target = best.rigidbody; end = Mathf.Max(bestDist, 0.05f); }
+        h.line.enabled = true;
+        h.line.SetPosition(0, o);
+        h.line.SetPosition(1, o + d * end);
+        Color c = h.target != null ? new Color(1f, 0.85f, 0.1f, 1f) : new Color(1f, 1f, 1f, 0.35f);
+        h.line.startColor = c; h.line.endColor = c;
+        h.line.widthMultiplier = h.target != null ? 0.006f : 0.003f;
+    }
+
+    private static Material lineMat;
+    private LineRenderer MakeLine(string name)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(transform, false);
+        var lr = go.AddComponent<LineRenderer>();
+        lr.positionCount = 2;
+        lr.useWorldSpace = true;
+        lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        lr.receiveShadows = false;
+        if (lineMat == null)
+        {
+            var sh = Shader.Find("Universal Render Pipeline/Unlit");
+            if (sh != null) lineMat = new Material(sh) { color = Color.white };
+        }
+        if (lineMat != null) lr.sharedMaterial = lineMat;
+        return lr;
     }
 
     private void Release(Hand h)

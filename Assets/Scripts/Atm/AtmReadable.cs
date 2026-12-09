@@ -32,22 +32,40 @@ public class AtmReadable : MonoBehaviour
 
     private void OnDestroy() { if (panel != null) Destroy(panel.gameObject); }
 
-    // VR: the keypad (chips, + / -, BUY, VIP, EXIT) comes in front of the player, at chest height,
-    // tilted like a desk, within reach of the hands. Without a headset nothing moves.
+    // The keypad stays where it is (on the ATM). Each key gets a coloured raised base (2 cm thick) so it stands out
+    // clearly on the black panel: green BUY, red EXIT, gold VIP, light grey for + / - / CLEAR.
     private System.Collections.IEnumerator Start()
     {
-        for (float t = 0f; t < 10f && !VrComfort.HeadTracked(); t += Time.deltaTime) yield return null;
-        if (!VrComfort.HeadTracked()) yield break;
-        yield return new WaitForSeconds(1f);   // let the room put the player in front of the ATM
+        yield return null;
         var buy = FindKey("Key_Buy");
-        var head = VrComfort.Head();
-        if (buy == null || buy.parent == null || head == null) yield break;
+        if (buy == null || buy.parent == null) yield break;
         Transform pad = buy.parent;
-        Vector3 fwd = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
-        if (fwd == Vector3.zero) fwd = Vector3.forward;
-        pad.position = head.position + fwd * 0.42f - Vector3.up * 0.4f;
-        pad.rotation = Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(30f, 0f, 0f);
-        Debug.Log("[ATM] Keypad moved within reach of the player (VR).");
+        var shader = Shader.Find("Universal Render Pipeline/Lit");
+        int n = 0;
+        foreach (Transform key in pad)
+        {
+            if (!key.name.StartsWith("Key_")) continue;
+            var rends = key.GetComponentsInChildren<Renderer>();
+            if (rends.Length == 0) continue;
+            Bounds b = rends[0].bounds;
+            foreach (var r in rends) b.Encapsulate(r.bounds);
+            float size = Mathf.Max(b.size.x, b.size.y, b.size.z);
+            var baseGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            baseGo.name = "Key_Base";
+            Destroy(baseGo.GetComponent<Collider>());
+            baseGo.transform.SetParent(key, true);
+            baseGo.transform.rotation = pad.rotation;
+            baseGo.transform.position = b.center + pad.forward * 0.012f;   // just behind the key, on the panel
+            Vector3 ls = key.lossyScale;
+            baseGo.transform.localScale = new Vector3(size * 1.25f / Mathf.Max(ls.x, 1e-4f), size * 1.25f / Mathf.Max(ls.y, 1e-4f), 0.02f / Mathf.Max(ls.z, 1e-4f));
+            Color c = key.name.Contains("Buy") ? new Color(0.15f, 0.75f, 0.25f)
+                    : key.name.Contains("Exit") ? new Color(0.85f, 0.15f, 0.15f)
+                    : key.name.Contains("Vip") ? new Color(1f, 0.75f, 0.15f)
+                    : new Color(0.75f, 0.75f, 0.8f);
+            if (shader != null) baseGo.GetComponent<MeshRenderer>().material = new Material(shader) { color = c };
+            n++;
+        }
+        Debug.Log("[ATM] " + n + " keys given a raised coloured base.");
     }
 
     private Transform FindKey(string name)
