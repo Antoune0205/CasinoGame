@@ -78,7 +78,7 @@ public class TableMenu : MonoBehaviour
         // seated at a table: A = main action, stick down = STAND / SKIP, B = LEAVE. Bets: grab your chips.
         if (table != null)
         {
-            if (!CasinoPlayer.Seated) { Debug.Log("[TableMenu] not seated after PLAY at " + table.name); table = null; }
+            if (!CasinoPlayer.Seated) table = null;
             else { SeatedControls(table); return; }
         }
 
@@ -124,7 +124,6 @@ public class TableMenu : MonoBehaviour
         if (ok)
         {
             bool pressed = PressSlot(t, "PLAY");
-            Debug.Log("[TableMenu] A near " + t.name + " -> PLAY pressed=" + pressed + " seated=" + CasinoPlayer.Seated);
             if (pressed) table = t;
         }
     }
@@ -139,17 +138,21 @@ public class TableMenu : MonoBehaviour
         var labels = new List<string>();
         foreach (var slot in SlotsOf(t) ?? new GameObject[0])
             if (slot != null && slot.activeInHierarchy) { string l = LabelOf(slot); if (!string.IsNullOrEmpty(l)) labels.Add(l); }
-        string main = MainPriority.FirstOrDefault(labels.Contains) ?? labels.FirstOrDefault(l => !NotMain.Contains(l) && !HiddenLabels.Contains(l));
+        string main = labels.Contains("SKIP")
+            ? labels.FirstOrDefault(l => l != "SKIP")   // tutorial: A = the framed button, whatever it is (NEXT, BET, +25, OK, DEAL...)
+            : MainPriority.FirstOrDefault(labels.Contains) ?? labels.FirstOrDefault(l => !NotMain.Contains(l) && !HiddenLabels.Contains(l));
         string alt = labels.Contains("STAND") ? "STAND" : labels.Contains("SKIP") ? "SKIP" : null;
+        // Y: HIT during a blackjack hand, otherwise CLEAR = take back all the chips you bet (both tables)
+        string yAction = labels.Contains("HIT") ? "HIT" : labels.Contains("CLEAR") ? "CLEAR" : null;
 
         if (back) { if (!PressSlot(t, "LEAVE")) CasinoPlayer.Stand(SeatOf(t)); return; }
         if (ok && main != null) PressSlot(t, main);
         else if (padX && alt != null) PressSlot(t, alt);
-        else if (padY && labels.Contains("HIT")) PressSlot(t, "HIT");
+        else if (padY && yAction != null) PressSlot(t, yAction);
 
         string hint = "<size=80%><color=#C8C8D8>" + (main != null ? "<b>A</b>: " + main + "    " : "")
-                      + (labels.Contains("HIT") ? "<b>Y</b>: HIT    " : "") + (alt != null ? "<b>X</b>: " + alt + "    " : "") + "<b>B</b>: LEAVE"
-                      + (t is BlackjackTableGame || t is RouletteTableGame ? "\nBet: <b>grab your chips</b> (grip or trigger) and drop them on the table" : "")
+                      + (yAction != null ? "<b>Y</b>: " + (yAction == "CLEAR" ? "TAKE BACK CHIPS" : yAction) + "    " : "") + (alt != null ? "<b>X</b>: " + alt + "    " : "") + "<b>B</b>: LEAVE"
+                      + (t is BlackjackTableGame || t is RouletteTableGame ? "\nBet: <b>grab a chip</b> (TRIGGER), <b>aim</b> at the box with the ray, <b>release</b>" : "")
                       + "</color></size>";
         ComputeAnchors(TableTitle(t));
         messagePanel.ShowAt("<size=130%><color=#FFD24A>" + TableTitle(t) + "</color></size>\n" + TableMessage(t) + "\n" + hint, msgPos, msgRot);

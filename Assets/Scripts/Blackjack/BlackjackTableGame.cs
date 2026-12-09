@@ -255,7 +255,11 @@ public class BlackjackTableGame : MonoBehaviour
             case "+25": AddBet(25); break;
             case "+100": AddBet(100); break;
             case "ALLIN": SetBet(CasinoBank.Credits / 5 * 5); break;
-            case "CLEAR": ClearBet(true); RefreshUI(); break;
+            case "CLEAR":
+                ClearBet(true);
+                if (phase == Phase.Betting) message = "Your chips are back in front of you. Drop chips in the yellow circle.";
+                RefreshUI();
+                break;
             case "OK":
                 EnterBetting(bet > 0 ? "Bet " + bet + ". Press DEAL to play." : "No bet yet. Drop chips in the yellow circle.");
                 break;
@@ -738,6 +742,7 @@ public class BlackjackTableGame : MonoBehaviour
             case Phase.Betting:
                 // bets are made with the real chips (BlackjackChipBetting): no BET / RULES buttons here
                 if (bet > 0 && bet <= c) list.Add("DEAL");
+                if (bet > 0) list.Add("CLEAR");   // take your chips back (Y)
                 list.Add("LEAVE");
                 break;
             case Phase.Picking:

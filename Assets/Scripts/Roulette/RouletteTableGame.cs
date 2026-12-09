@@ -167,6 +167,7 @@ public class RouletteTableGame : MonoBehaviour
         public int type;                 // CasinoBank chip type (0 = 1, 1 = 5, 2 = 10, 3 = 25, 4 = 100)
         public string pile;              // "H<type>" = player's stack, otherwise a box id ("RED", "17"...); null = in hand
         public bool held;
+        public string aimSpot;           // VR: box under the controller ray while the chip is held
         public readonly List<TableChip> riders = new List<TableChip>();   // chips carried on top of this one
         public Coroutine move;
         public int Value => CasinoBank.ChipValues[type];
@@ -209,11 +210,11 @@ public class RouletteTableGame : MonoBehaviour
             new Step("<b>Welcome to Roulette!</b>\nThe dealer spins the wheel and throws a ball.\nGuess where it stops: <b>37 pockets, 0 to 36</b>.", "NEXT"),
             new Step("This is the <b>betting layout</b>. Each number is <b>red</b> or <b>black</b>,\nthe <b>0</b> is green. Your chips go on these boxes.", "NEXT", null, "layout"),
             new Step("These are <b>your chips</b>, on your right.\nWhite <b>1</b>, red <b>5</b>, blue <b>10</b>, green <b>25</b>, black <b>100</b>.", "NEXT", null, "chips"),
-            new Step("<b>Pick up a chip</b> and put it on <b>RED</b>.\nDrop it close to the box: it slides on by itself.\nGrab a chip in the middle of a stack to take the chips above it too.", "PLACE_RED"),
-            new Step("Your chip is on RED: that's your bet.\nYou can add more chips, on RED or any other box.\nPress <b>SPIN</b>: the view flies above the wheel\nso you can watch where the ball lands!", "SPIN", "resolved"),
+            new Step("<b>Grab a chip</b> (TRIGGER), <b>aim at RED</b> with the ray\nand release the trigger: the chip goes on the box.\nGrab a chip in the middle of a stack to take the chips above it too.", "PLACE_RED"),
+            new Step("Your chip is on RED: that's your bet.\nYou can add more chips, on RED or any other box.\nPress <b>A</b> to <b>SPIN</b> and watch where the ball lands!", "SPIN", "resolved"),
             new Step("The ball stopped on <b><color=#FF4D4D>32 RED</color></b>: <b>you win!</b>\nRED pays <b>1:1</b>: you get your bet back plus the same amount.\nThe gold marker (the <i>dolly</i>) shows the winning number.", "NEXT"),
             new Step("<b>Payouts</b>\nRED / BLACK, EVEN / ODD, 1-18 / 19-36 pay <b>1:1</b>.\nA dozen (1st, 2nd, 3rd 12) pays <b>2:1</b>.\nOne number pays <b>35:1</b>! On <b>0</b>, all other bets lose.", "NEXT"),
-            new Step("<b>Tutorial complete!</b>\nPut chips on the boxes to bet, SPIN to play, CLEAR to take them back,\nREBET to repeat your bets, RULES to see this again, LEAVE to stand up.", "NEXT"),
+            new Step("<b>Tutorial complete!</b>\nBet: grab a chip, aim at a box, release the trigger.\nA = SPIN, Y = take your chips back, B = LEAVE.", "NEXT"),
         };
         stepIndex = 0;
         waiting = false;
@@ -633,12 +634,41 @@ public class RouletteTableGame : MonoBehaviour
     private void UpdateChips()
     {
         if (homeDirty && !chips.Any(x => x.held)) SyncHome();
+        string aim = null;
         foreach (var c in chips.ToList())
         {
             if (c.go == null) { chips.Remove(c); continue; }
             bool h = IsHeld(c);
             if (h && !c.held) PickUp(c);
             else if (!h && c.held) Release(c);
+            if (h) { c.aimSpot = AimSpot(c); if (c.aimSpot != null) aim = c.aimSpot; }
+        }
+        ShowAim(aim);
+    }
+
+    // VR: the boxes are too far to reach when seated, so a held chip also goes where the controller ray points.
+    private string AimSpot(TableChip c)
+    {
+        if (phase != Phase.Betting || spots.Count == 0 || !SimpleGrab.TryGetAim(c.rb, out Ray ray)) return null;
+        Transform any = spots.Values.First();
+        var plane = new Plane(any.up, any.position);
+        if (!plane.Raycast(ray, out float dist) || dist > 4f) return null;
+        return NearestSpot(ray.GetPoint(dist) + any.up * 0.01f);
+    }
+
+    // yellow frame around the box you are aiming at
+    private string aimShown;
+    private void ShowAim(string id)
+    {
+        if (id == aimShown) return;
+        aimShown = id;
+        var r = id != null && spots.TryGetValue(id, out var t) ? t.GetComponentInChildren<Renderer>() : null;
+        cursorFrame.on = r != null && ShowFrame(cursorFrame, new List<Renderer> { r }, 0.004f);
+        cursorFrame.root.gameObject.SetActive(cursorFrame.on);
+        if (id != null && !InTutorial)
+        {
+            message = "Release the trigger to bet on <b>" + SpotName(id) + "</b> (pays " + PayText(id) + ").";
+            RefreshUI();
         }
     }
 
@@ -672,7 +702,7 @@ public class RouletteTableGame : MonoBehaviour
         if (!InTutorial && phase == Phase.Betting)
         {
             int v = c.Value + c.riders.Sum(x => x.Value);
-            message = "Holding <b>" + v + "</b>. Drop on a box to bet, anywhere else to put it back.";
+            message = "Holding <b>" + v + "</b>. Aim at a box with the ray (or put it on the box) and release the trigger.\nRelease anywhere else to put it back.";
             RefreshUI();
         }
     }
@@ -686,7 +716,8 @@ public class RouletteTableGame : MonoBehaviour
         c.riders.Clear();
         foreach (var r in group) SetCollidable(r, true);
 
-        string id = NearestSpot(c.go.transform.position);
+        string id = NearestSpot(c.go.transform.position) ?? c.aimSpot;   // dropped on the box, or aimed at it with the ray
+        c.aimSpot = null;
         // Any number of bets, on any boxes. Only the tutorial step "put a chip on X" insists on X.
         bool tutorialOk = !InTutorial || !CurrentStep.action.StartsWith("PLACE_") || CurrentStep.action == "PLACE_" + id;
         bool allowed = id != null && phase == Phase.Betting && tutorialOk;
@@ -1261,9 +1292,7 @@ public class RouletteTableGame : MonoBehaviour
         tutoFrame.root.gameObject.SetActive(tutoFrame.on);
         arrow.gameObject.SetActive(tutoFrame.on);
 
-        cursorFrame.on = false;
-        cursorFrame.root.gameObject.SetActive(false);
-        RefreshScreen();
+        RefreshScreen();   // (the aim frame cursorFrame is managed by ShowAim)
     }
 
     private void RefreshScreen()
