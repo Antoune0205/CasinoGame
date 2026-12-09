@@ -83,17 +83,22 @@ public class TableMenu : MonoBehaviour
         }
 
         // near a table: "Press A to sit down"
+        // (the nearest table wins: the blackjack and poker tables are close to each other)
         if (!CasinoPlayer.Seated)
+        {
+            MonoBehaviour best = null;
+            Transform bestSeat = null;
+            float bestD = SitDistance;
             foreach (var t in Tables())
             {
                 var seat = SeatOf(t);
                 if (seat == null) continue;
-                bool near = Flat(seat.position - head.position) < SitDistance;
-                if (!near)
-                    foreach (var chair in ChairsOf(t))
-                        if (Flat(chair - head.position) < SitDistance) { near = true; break; }
-                if (near) { NearTable(t, seat, head); return; }
+                float d = Flat(seat.position - head.position);
+                foreach (var chair in ChairsOf(t)) d = Mathf.Min(d, Flat(chair - head.position));
+                if (d < bestD) { bestD = d; best = t; bestSeat = seat; }
             }
+            if (best != null) { NearTable(best, bestSeat, head); return; }
+        }
 
         // bar
         var bar = FindAnyObjectByType<BarInteractive>();
@@ -205,7 +210,8 @@ public class TableMenu : MonoBehaviour
         foreach (var p in FindObjectsByType<PokerTableGame>(FindObjectsSortMode.None)) yield return p;
     }
 
-    // the chairs around a table (any chair within 2.3 m of it): sitting on any of them starts the game
+    // the chairs next to the player's seat (within 1.5 m of it): sitting on any of them starts the game.
+    // Measured from the seat, not from the table object (the poker table object sits at the scene origin).
     private static readonly Dictionary<MonoBehaviour, List<Vector3>> chairCache = new Dictionary<MonoBehaviour, List<Vector3>>();
     private static readonly string[] ChairWords = { "chair", "chaise", "stool", "tabouret", "seat", "siege", "armchair" };
 
@@ -213,7 +219,8 @@ public class TableMenu : MonoBehaviour
     {
         if (chairCache.TryGetValue(t, out var list) && list != null) return list;
         list = new List<Vector3>();
-        Vector3 c = t.transform.position;
+        var seatT = SeatOf(t);
+        Vector3 c = seatT != null ? seatT.position : t.transform.position;
         foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
         {
             string n = r.name.ToLower();
@@ -221,7 +228,7 @@ public class TableMenu : MonoBehaviour
             if (!ChairWords.Any(w => n.Contains(w) || p.Contains(w))) continue;
             if (r.GetComponentInParent<Animator>() != null) continue;   // not the characters
             Vector3 pos = r.bounds.center;
-            if (Flat(pos - c) > 2.3f) continue;
+            if (Flat(pos - c) > 1.5f) continue;
             list.Add(pos);
         }
         chairCache[t] = list;
