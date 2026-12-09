@@ -29,12 +29,46 @@ public class PlayerHeight : MonoBehaviour
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetOnPlay() { instance = null; sceneEye = -1f; }
+    private static void ResetOnPlay() { instance = null; sceneEye = -1f; autoOffset = 0f; manualOffset = 0f; }
 
     private void OnEnable() { SceneManager.sceneLoaded += OnSceneLoaded; }
     private void OnDisable() { SceneManager.sceneLoaded -= OnSceneLoaded; }
 
     private void Start() { StartCoroutine(CalibrateLater()); }
+
+    // ------------------------------------------------------------------ manual adjustment
+    // Left controller X = higher, Y = lower (5 cm per press). Keyboard: Page Up / Page Down.
+    private static float autoOffset, manualOffset;
+    private bool lastX, lastY;
+
+    private static void Apply()
+    {
+        var rig = FindAnyObjectByType<OVRCameraRig>();
+        if (rig == null || rig.trackingSpace == null) return;
+        Vector3 p = rig.trackingSpace.localPosition;
+        rig.trackingSpace.localPosition = new Vector3(p.x, autoOffset + manualOffset, p.z);
+    }
+
+    private void Update()
+    {
+        int step = 0;
+        var left = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.LeftHand);
+        if (left.isValid)
+        {
+            left.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool x);
+            left.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool y);
+            if (x && !lastX) step = 1;
+            if (y && !lastY) step = -1;
+            lastX = x; lastY = y;
+        }
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        if (kb != null && kb.pageUpKey.wasPressedThisFrame) step = 1;
+        if (kb != null && kb.pageDownKey.wasPressedThisFrame) step = -1;
+        if (step == 0 || !VrComfort.HeadTracked()) return;
+        manualOffset = Mathf.Clamp(manualOffset + step * 0.05f, -0.6f, 0.8f);
+        Apply();
+        Debug.Log("[PlayerHeight] manual height " + (manualOffset >= 0 ? "+" : "") + manualOffset.ToString("0.00") + " m");
+    }
 
     private void OnSceneLoaded(Scene s, LoadSceneMode m)
     {
@@ -79,8 +113,10 @@ public class PlayerHeight : MonoBehaviour
 
         if (sceneEye < 0f) sceneEye = MeasureCharacters();
         float offset = Mathf.Clamp(sceneEye - real, -0.8f, 2.2f);
-        if (loco != null) loco.HeightOffset = offset;
-        else rig.trackingSpace.localPosition = new Vector3(0f, offset, 0f);   // no Meta locomotor: lift the tracking space
+        // lift the tracking space (the Meta locomotor only applies its HeightOffset after a move, so it isn't used)
+        autoOffset = offset;
+        if (loco != null) loco.HeightOffset = 0f;
+        Apply();
         Debug.Log("[PlayerHeight] real eyes " + real.ToString("0.00") + " m, characters' eyes " + sceneEye.ToString("0.00")
                   + " m, offset " + offset.ToString("0.00") + " m");
         return true;

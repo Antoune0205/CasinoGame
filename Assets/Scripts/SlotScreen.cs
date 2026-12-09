@@ -352,9 +352,15 @@ public class SlotScreen : MonoBehaviour
         }
         else if (play)
         {
+            // the closest of: a slot machine, an ATM
             var near = MachineInFront();
-            if (near != null) near.Play();   // same as pressing its PLAY button
-            else Debug.Log("[Slots] PLAY pressed but no slot machine within 3 m in front of you.");
+            var atm = AtmInFront();
+            var head = VrComfort.Head();
+            float dm = near != null && head != null ? Flat(near.transform.position - head.position) : float.MaxValue;
+            float da = atm != null && head != null ? Flat(atm.transform.position - head.position) : float.MaxValue;
+            if (atm != null && da <= dm) atm.Enter();
+            else if (near != null) near.Play();   // same as pressing its PLAY button
+            else Debug.Log("[Slots] PLAY pressed but no slot machine or ATM within 3 m in front of you.");
         }
     }
 
@@ -370,6 +376,22 @@ public class SlotScreen : MonoBehaviour
         if (right.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis, out Vector2 axis)) stickY = axis.y;
         aDown = a && !lastA; bDown = b && !lastB;
         lastA = a; lastB = b;
+    }
+
+    private static float Flat(Vector3 v) { v.y = 0f; return v.magnitude; }
+
+    // an ATM of the casino within 2.5 m in front of the player (A / Enter = go to the ATM room)
+    private static AtmEntrance AtmInFront()
+    {
+        var head = VrComfort.Head();
+        if (head == null) return null;
+        Vector3 fwd = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
+        foreach (var atm in FindObjectsByType<AtmEntrance>(FindObjectsSortMode.None))
+        {
+            Vector3 to = atm.transform.position - head.position; to.y = 0f;
+            if (to.magnitude < 2.5f && Vector3.Dot(to.normalized, fwd) > 0f) return atm;
+        }
+        return null;
     }
 
     // the closest playable machine within 2.5 m, roughly in front of the player
