@@ -8,7 +8,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 // Controller menu for the table games and the bar: nothing to aim at, nothing to grab.
-//  - Walk up to the blackjack or roulette chair: you sit down by yourself (same as PLAY).
+//  - Walk up to the blackjack, roulette or poker chair: you sit down by yourself (same as PLAY).
 //  - Walk up to the bar counter: the bar menu opens.
 //  - A floating menu in front of you lists what you can do (the table's own buttons: BET, DEAL, HIT, SPIN...).
 //    Right stick up/down (or arrows): choose.  A (or Enter): do it.  B (or Backspace): leave the table.
@@ -32,7 +32,7 @@ public class TableMenu : MonoBehaviour
     private int selected;
     private float stickCooldown;
     private bool lastA, lastB;
-    private MonoBehaviour table;            // BlackjackTableGame or RouletteTableGame we sat at
+    private MonoBehaviour table;            // BlackjackTableGame, RouletteTableGame or PokerTableGame we sat at
     private Transform leftSeat;             // chair we just left: no auto-sit until we walk away
     private int spotIndex, chipType = 1;
 
@@ -51,7 +51,7 @@ public class TableMenu : MonoBehaviour
         Active = false;
         chairCache.Clear();
         if (FindAnyObjectByType<BarInteractive>() == null && FindAnyObjectByType<BlackjackTableGame>() == null
-            && FindAnyObjectByType<RouletteTableGame>() == null) return;
+            && FindAnyObjectByType<RouletteTableGame>() == null && FindAnyObjectByType<PokerTableGame>() == null) return;
         new GameObject("[TableMenu]").AddComponent<TableMenu>();
     }
 
@@ -108,7 +108,7 @@ public class TableMenu : MonoBehaviour
 
     // ------------------------------------------------------------------ tables: buttons only, no menu
     private static readonly string[] MainPriority = { "DEAL", "SPIN", "NEXT", "PLAY", "OK" };
-    private static readonly HashSet<string> NotMain = new HashSet<string> { "LEAVE", "RULES", "SKIP", "STAND", "HIT", "VIEW", "CLEAR", "CLEAR ALL", "CLEARALL" };
+    private static readonly HashSet<string> NotMain = new HashSet<string> { "LEAVE", "RULES", "SKIP", "STAND", "HIT", "VIEW", "CLEAR", "CLEAR ALL", "CLEARALL", "FOLD" };
 
     private void NearTable(MonoBehaviour t, Transform seat, Transform head)
     {
@@ -141,7 +141,7 @@ public class TableMenu : MonoBehaviour
         string main = labels.Contains("SKIP")
             ? labels.FirstOrDefault(l => l != "SKIP")   // tutorial: A = the framed button, whatever it is (NEXT, BET, +25, OK, DEAL...)
             : MainPriority.FirstOrDefault(labels.Contains) ?? labels.FirstOrDefault(l => !NotMain.Contains(l) && !HiddenLabels.Contains(l));
-        string alt = labels.Contains("STAND") ? "STAND" : labels.Contains("SKIP") ? "SKIP" : null;
+        string alt = labels.Contains("STAND") ? "STAND" : labels.Contains("FOLD") ? "FOLD" : labels.Contains("SKIP") ? "SKIP" : null;
         // Y: HIT during a blackjack hand, otherwise CLEAR = take back all the chips you bet (both tables)
         string yAction = labels.Contains("HIT") ? "HIT" : labels.Contains("CLEAR") ? "CLEAR" : null;
 
@@ -153,6 +153,7 @@ public class TableMenu : MonoBehaviour
         string hint = "<size=80%><color=#C8C8D8>" + (main != null ? "<b>A</b>: " + main + "    " : "")
                       + (yAction != null ? "<b>Y</b>: " + (yAction == "CLEAR" ? "TAKE BACK CHIPS" : yAction) + "    " : "") + (alt != null ? "<b>X</b>: " + alt + "    " : "") + "<b>B</b>: LEAVE"
                       + (t is BlackjackTableGame || t is RouletteTableGame ? "\nBet: <b>grab a chip</b> (TRIGGER), <b>aim</b> at the box with the ray, <b>release</b>" : "")
+                      + (t is PokerTableGame pk && pk.IsBetting ? "\nAnte: <b>grab a chip</b> (TRIGGER), <b>aim</b> at the ANTE circle with the ray, <b>release</b>" : "")
                       + "</color></size>";
         ComputeAnchors(TableTitle(t));
         messagePanel.ShowAt("<size=130%><color=#FFD24A>" + TableTitle(t) + "</color></size>\n" + TableMessage(t) + "\n" + hint, msgPos, msgRot);
@@ -201,6 +202,7 @@ public class TableMenu : MonoBehaviour
     {
         foreach (var b in FindObjectsByType<BlackjackTableGame>(FindObjectsSortMode.None)) yield return b;
         foreach (var r in FindObjectsByType<RouletteTableGame>(FindObjectsSortMode.None)) yield return r;
+        foreach (var p in FindObjectsByType<PokerTableGame>(FindObjectsSortMode.None)) yield return p;
     }
 
     // the chairs around a table (any chair within 2.3 m of it): sitting on any of them starts the game
@@ -227,12 +229,12 @@ public class TableMenu : MonoBehaviour
     }
 
     private static Transform SeatOf(MonoBehaviour t) =>
-        t is BlackjackTableGame b ? b.seatEyes : t is RouletteTableGame r ? r.seatEyes : null;
+        t is BlackjackTableGame b ? b.seatEyes : t is RouletteTableGame r ? r.seatEyes : t is PokerTableGame p ? p.seatEyes : null;
 
     private static GameObject[] SlotsOf(MonoBehaviour t) =>
-        t is BlackjackTableGame b ? b.slots : t is RouletteTableGame r ? r.slots : null;
+        t is BlackjackTableGame b ? b.slots : t is RouletteTableGame r ? r.slots : t is PokerTableGame p ? p.slots : null;
 
-    private static string TableTitle(MonoBehaviour t) => t is BlackjackTableGame ? "BLACKJACK" : "ROULETTE";
+    private static string TableTitle(MonoBehaviour t) => t is BlackjackTableGame ? "BLACKJACK" : t is PokerTableGame ? "POKER" : "ROULETTE";
 
     // ------------------------------------------------------------------ entries
     private List<Entry> TableEntries(MonoBehaviour t)
@@ -393,12 +395,13 @@ public class TableMenu : MonoBehaviour
     {
         if (t is BlackjackTableGame b) { if (b.screen) b.screen.enabled = on; if (b.screenMirror) b.screenMirror.enabled = on; }
         else if (t is RouletteTableGame r) { if (r.screen) r.screen.enabled = on; }
+        else if (t is PokerTableGame p) { if (p.screen) p.screen.enabled = on; }
     }
 
     // the table's own screen text (and the totals for the blackjack), shown on a readable panel
     private static string TableMessage(MonoBehaviour t)
     {
-        TextMeshPro screen = t is BlackjackTableGame b ? b.screen : t is RouletteTableGame r ? r.screen : null;
+        TextMeshPro screen = t is BlackjackTableGame b ? b.screen : t is RouletteTableGame r ? r.screen : t is PokerTableGame p ? p.screen : null;
         string msg = screen != null ? screen.text : "";
         return msg;
     }
@@ -410,6 +413,7 @@ public class TableMenu : MonoBehaviour
     {
         if (t is BlackjackTableGame b && b.betCircle != null) return b.betCircle.position.y;
         if (t is RouletteTableGame r && r.layout != null) return r.layout.position.y;
+        if (t is PokerTableGame p && p.anteCircle != null) return p.anteCircle.position.y;
         return t.transform.position.y + 0.8f;
     }
 

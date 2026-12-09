@@ -108,6 +108,7 @@ public class PokerTableGame : MonoBehaviour
         public int type;                 // CasinoBank chip type (0 = 1, 1 = 5, 2 = 10, 3 = 25, 4 = 100)
         public string pile;              // "H<type>" = player's stack, BetKey = the ante circle; null = in hand
         public bool held;
+        public bool aimIn;               // VR: the controller ray points into the ante circle while the chip is held
         public readonly List<TableChip> riders = new List<TableChip>();   // chips carried on top of this one
         public Coroutine move;
         public int Value => CasinoBank.ChipValues[type];
@@ -155,12 +156,12 @@ public class PokerTableGame : MonoBehaviour
             new Step("<b>Welcome to Casino Hold'em!</b>\nThe poker of casinos: you play <b>against the dealer</b>.\nMake the best <b>5-card hand</b> with your 2 cards + 5 shared cards.", "NEXT"),
             new Step("<b>Hands, from weakest to strongest</b>\nHigh card, Pair, Two Pair, Three of a kind, Straight,\nFlush, Full House, Four of a kind, Straight Flush.", "NEXT"),
             new Step("These are <b>your chips</b>, on your right.\nWhite <b>1</b>, red <b>5</b>, blue <b>10</b>, green <b>25</b>, black <b>100</b>.", "NEXT", null, "chips"),
-            new Step("<b>Pick up a chip</b> and put it on the <b>ANTE</b> circle: that's your bet.\nDrop it close to the circle: it slides on by itself.\nKeep twice as much in front of you, to be able to CALL.", "PLACE", null, "circle"),
-            new Step("Your ante is placed. Press <b>DEAL</b>.\nYou get 2 cards face up, the dealer 2 face down,\nthen 3 <b>shared cards</b> (the flop) for both of you.", "DEAL", "dealt"),
+            new Step("<b>Grab a chip</b> (TRIGGER), <b>aim at the ANTE circle</b> with the ray\nand release the trigger: that's your bet.\nKeep twice as much in front of you, to be able to CALL.", "PLACE", null, "circle"),
+            new Step("Your ante is placed. Press <b>A</b> to <b>DEAL</b>.\nYou get 2 cards face up, the dealer 2 face down,\nthen 3 <b>shared cards</b> (the flop) for both of you.", "DEAL", "dealt"),
             new Step("You have a <b>pair of Kings</b> (your King + the King on the table)\nwith an Ace. That's a strong hand!", "NEXT", null, "cards"),
-            new Step("<b>CALL</b> = you pay <b>2x your ante</b> to see the last 2 shared cards.\n<b>FOLD</b> = you give up and lose your ante.\nWith a pair of Kings, press <b>CALL</b>.", "CALL", "resolved"),
+            new Step("<b>CALL</b> = you pay <b>2x your ante</b> to see the last 2 shared cards.\n<b>FOLD</b> = you give up and lose your ante.\nWith a pair of Kings, press <b>A</b> to <b>CALL</b> (X = FOLD).", "CALL", "resolved"),
             new Step("The dealer must have a <b>pair of 4s or better</b> to play (\"qualify\").\nHe had a pair of 9s, you had <b>Two Pair</b>: <b>you win</b>!\nAnte and call pay 1:1. If he doesn't qualify, the ante pays and the call comes back.", "NEXT"),
-            new Step("<b>Tutorial complete!</b>\nPut chips on ANTE, DEAL, then CALL or FOLD. CLEAR takes your chips back,\nRULES shows this again, LEAVE stands you up. Good luck!", "NEXT"),
+            new Step("<b>Tutorial complete!</b>\nAnte: grab a chip, aim at the ANTE circle, release the trigger.\nA = DEAL / CALL, X = FOLD, Y = take back chips, B = LEAVE. Good luck!", "NEXT"),
         };
         stepIndex = 0;
         waiting = false;
@@ -237,8 +238,18 @@ public class PokerTableGame : MonoBehaviour
 
     private void OnBankChanged() { homeDirty = true; }
 
+    public bool IsBetting => phase == Phase.Betting;
+    private bool SeatedHere => CasinoPlayer.Seated && seatEyes != null && CasinoPlayer.SeatPose == seatEyes;
+
     private void Update()
     {
+        // the player stood up without LEAVE (B on the controller during a hand): fold if a decision is waiting,
+        // and once the hand is over, clear the table as LEAVE does
+        if (!SeatedHere)
+        {
+            if (phase == Phase.Decision) StartCoroutine(FoldRoutine());
+            else if (phase == Phase.Betting) Do("LEAVE");
+        }
         UpdateChips();
         if (frameOn)
         {
@@ -323,7 +334,7 @@ public class PokerTableGame : MonoBehaviour
             case "LEAVE":
                 ClearAllBets();
                 DespawnChips();
-                if (standSpot != null) CasinoPlayer.Stand(standSpot);
+                if (standSpot != null && SeatedHere) CasinoPlayer.Stand(standSpot);
                 phase = Phase.Idle;
                 message = "";
                 RefreshUI();
@@ -463,6 +474,7 @@ public class PokerTableGame : MonoBehaviour
     private bool IsHeld(TableChip c)
     {
         if (c.grab != null && c.grab.SelectingPointsCount > 0) return true;   // VR hand or controller
+        if (SimpleGrab.IsHeld(c.rb)) return true;                             // controller grab (trigger)
 #if UNITY_EDITOR
         if (DesktopTestController.Held != null && DesktopTestController.Held == c.rb) return true;   // mouse (desktop mode)
 #endif
@@ -476,9 +488,19 @@ public class PokerTableGame : MonoBehaviour
         {
             if (c.go == null) { chips.Remove(c); continue; }
             bool h = IsHeld(c);
+            if (h) c.aimIn = AimAtCircle(c);
             if (h && !c.held) PickUp(c);
             else if (!h && c.held) Release(c);
         }
+    }
+
+    // VR: seated, the ante circle can be far from the hand, so a held chip also goes where the controller ray points.
+    private bool AimAtCircle(TableChip c)
+    {
+        if (anteCircle == null || phase != Phase.Betting || !SimpleGrab.TryGetAim(c.rb, out Ray ray)) return false;
+        var plane = new Plane(transform.up, anteCircle.position);
+        if (!plane.Raycast(ray, out float d) || d > 3f) return false;
+        return Vector3.ProjectOnPlane(ray.GetPoint(d) - anteCircle.position, transform.up).magnitude <= BetRadius * 1.3f;
     }
 
     // A chip is picked up: it leaves its stack, and the chips above it come along.
@@ -511,7 +533,7 @@ public class PokerTableGame : MonoBehaviour
         if (!InTutorial && phase == Phase.Betting)
         {
             int v = c.Value + c.riders.Sum(x => x.Value);
-            message = "Holding <b>" + v + "</b>. Drop it on ANTE to bet, anywhere else to put it back.";
+            message = "Holding <b>" + v + "</b>. Aim at the ANTE circle with the ray (or put it on the circle) and release the trigger.\nRelease anywhere else to put it back.";
             RefreshUI();
         }
     }
@@ -525,7 +547,8 @@ public class PokerTableGame : MonoBehaviour
         c.riders.Clear();
         foreach (var r in group) SetCollidable(r, true);
 
-        bool near = NearBet(c.go.transform.position);
+        bool near = NearBet(c.go.transform.position) || c.aimIn;   // dropped on the circle, or aimed at it with the ray
+        c.aimIn = false;
         if (near && phase == Phase.Betting)
         {
             foreach (var g in group) { g.pile = BetKey; piles[BetKey].Add(g); }
