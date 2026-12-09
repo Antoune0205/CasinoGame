@@ -352,6 +352,13 @@ public class SlotScreen : MonoBehaviour
         }
         else if (play)
         {
+            // with a VIP chip next to the barman, A is for the barman (BarInteractive), not for the machines
+            if (CasinoBank.HasVipChip)
+            {
+                var bar = FindAnyObjectByType<BarInteractive>();
+                var h = VrComfort.Head();
+                if (bar != null && bar.barman != null && h != null && Flat(bar.barman.position - h.position) < 3f) return;
+            }
             // the closest of: a slot machine, an ATM
             var near = MachineInFront();
             var atm = AtmInFront();
