@@ -110,7 +110,7 @@ public class BlackjackTableGame : MonoBehaviour
             new Step("12 is low: you can safely take another card.\nPress <b>HIT</b>.", "HIT", "hit"),
             new Step("<b>20!</b> A very strong hand.\nKeep it: press <b>STAND</b>. Then the dealer plays.", "STAND", "resolved"),
             new Step("The dealer <b>must draw until 17</b>. He made 17, you had 20:\n<b>you win 1:1</b>. A Blackjack (Ace + 10 card) pays 3:2.\nOver 21 = you lose immediately.", "NEXT"),
-            new Step("<b>Tutorial complete!</b>\nBET to choose your chips, DEAL to play, RULES to see this again,\nLEAVE to stand up. Good luck!", "NEXT"),
+            new Step("<b>Tutorial complete!</b>\nDrop your chips in the yellow circle, then A = DEAL.\nY = HIT, X = STAND, B = LEAVE. Good luck!", "NEXT"),
         };
         stepIndex = 0;
         waiting = false;
@@ -126,7 +126,7 @@ public class BlackjackTableGame : MonoBehaviour
         {
             stepIndex = -1;
             tutorialDone = true;
-            message = "Your turn! Press BET to choose your chips.";
+            message = "Your turn! Grab your chips and drop them in the yellow circle.";
         }
         RefreshUI();
     }
@@ -148,7 +148,7 @@ public class BlackjackTableGame : MonoBehaviour
         else
         {
             phase = Phase.Betting;
-            message = bet > 0 ? "Tutorial skipped. Bet " + bet + ". Press DEAL to play." : "Tutorial skipped. Press BET to choose your chips.";
+            message = bet > 0 ? "Tutorial skipped. Bet " + bet + ". Press DEAL to play." : "Tutorial skipped. Grab your chips and drop them in the yellow circle.";
         }
         RefreshUI();
     }
@@ -234,7 +234,7 @@ public class BlackjackTableGame : MonoBehaviour
                 if (seatEyes != null) CasinoPlayer.Sit(seatEyes);
                 if (CasinoBank.Credits < 5) CasinoBank.Win(500);
                 if (!tutorialDone) { StartTutorial(); return; }
-                EnterBetting("Welcome back! Press BET to choose your chips.");
+                EnterBetting("Welcome back! Grab your chips and drop them in the yellow circle.");
                 break;
             case "LEAVE":
                 ClearBet(true);
@@ -257,7 +257,7 @@ public class BlackjackTableGame : MonoBehaviour
             case "ALLIN": SetBet(CasinoBank.Credits / 5 * 5); break;
             case "CLEAR": ClearBet(true); RefreshUI(); break;
             case "OK":
-                EnterBetting(bet > 0 ? "Bet " + bet + ". Press DEAL to play." : "No bet yet. Press BET.");
+                EnterBetting(bet > 0 ? "Bet " + bet + ". Press DEAL to play." : "No bet yet. Drop chips in the yellow circle.");
                 break;
             case "DEAL":
                 if (InTutorial) { forced.Clear(); foreach (int c in new[] { 6, 48, 17, 32, 46 }) forced.Enqueue(c); }   // 7, 10 | 5, 7 hidden | 8
@@ -446,10 +446,8 @@ public class BlackjackTableGame : MonoBehaviour
 
         string result = message;
         if (CasinoBank.Credits < 5) { CasinoBank.Win(500); result += " The house offers you 500 credits."; }
-        int keep = Mathf.Min(bet, CasinoBank.Credits / 5 * 5);
-        bet = 0;
-        if (keep > 0) SetBet(keep);   // keep the same bet for the next hand
-        EnterBetting(result + (keep > 0 ? " Same bet? Press DEAL." : " Press BET."));
+        bet = 0;   // like a real table: every hand, you place your chips again
+        EnterBetting(result + " Drop chips in the yellow circle for the next hand.");
         Raise("resolved");
     }
 
@@ -738,9 +736,8 @@ public class BlackjackTableGame : MonoBehaviour
         {
             case Phase.Idle: list.Add("PLAY"); break;
             case Phase.Betting:
-                list.Add("BET");
+                // bets are made with the real chips (BlackjackChipBetting): no BET / RULES buttons here
                 if (bet > 0 && bet <= c) list.Add("DEAL");
-                list.Add("RULES");
                 list.Add("LEAVE");
                 break;
             case Phase.Picking:

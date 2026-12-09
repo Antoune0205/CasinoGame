@@ -128,7 +128,10 @@ public class BlackjackChipBetting : MonoBehaviour
         chips.RemoveAll(x => x.go == null);
     }
 
-    private Vector3 StackBase(int t) => game.playerChips.position + side * ((t - (CasinoBank.ChipTypes - 1) / 2f) * 0.065f) + Vector3.up * 0.004f;
+    // your stacks: a column on the felt, right of the bet circle (1 nearest to you ... 100 farthest)
+    private Vector3 StackBase(int t) => new Vector3(0f, game.betCircle.position.y + 0.004f, 0f)
+        + Flat(game.betCircle.position - side * 0.22f + toPlayer * (0.12f - t * 0.07f));   // a column on your right of the circle (the buttons are in front of it)
+    private static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
 
     private void SpawnChip(int t, int index)
     {
@@ -154,7 +157,7 @@ public class BlackjackChipBetting : MonoBehaviour
         side = Vector3.Cross(Vector3.up, toPlayer);
         System.Array.Clear(committed, 0, committed.Length);
         for (int t = 0; t < CasinoBank.ChipTypes; t++)
-            Label(CasinoBank.ChipValues[t].ToString(), StackBase(t) - toPlayer * 0.0f + Vector3.up * 0.09f, 0.3f, false);
+            Label(CasinoBank.ChipValues[t].ToString(), StackBase(t) - side * 0.055f + Vector3.up * 0.002f, 0.22f, true);   // on the felt, right of each stack
         SyncStacks();
 
         // the player's only betting zone: a glowing yellow circle + text
@@ -164,7 +167,7 @@ public class BlackjackChipBetting : MonoBehaviour
         zone.transform.position = game.betCircle.position + Vector3.up * 0.0015f;
         zone.transform.localScale = new Vector3(DropRadius * 2f, 0.0005f, DropRadius * 2f);
         if (game.highlightMaterial != null) zone.GetComponent<MeshRenderer>().sharedMaterial = game.highlightMaterial;
-        var lbl = Label("DROP YOUR CHIPS HERE", game.betCircle.position + toPlayer * (DropRadius + 0.04f) + Vector3.up * 0.004f, 0.3f, true);
+        var lbl = Label("DROP CHIPS\nHERE", game.betCircle.position + side * (DropRadius + 0.09f) + Vector3.up * 0.004f, 0.25f, true);   // on the felt, left of the circle
         lbl.transform.SetParent(zone.transform, true);
     }
 

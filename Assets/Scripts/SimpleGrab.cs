@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 // Grabbing with the controllers that always works: put the controller on an object (chip, glass, VIP chip...)
-// and hold the GRIP (side button) or the TRIGGER (index button). Release to put it down: it is laid down gently,
+// (or aim at it with the ray) and hold the TRIGGER (top button). Release to put it down: it is laid down gently,
 // not thrown. Works on every object that has a Meta Grabbable, in addition to Meta's own grab.
 // The games ask SimpleGrab.IsHeld(rigidbody) to know if a chip is in the player's hand.
 public class SimpleGrab : MonoBehaviour
@@ -22,6 +22,8 @@ public class SimpleGrab : MonoBehaviour
         public Quaternion localRot;
         public LineRenderer line;
         public Rigidbody target;   // what the ray points at
+        public AtmKey key;         // ATM key the ray points at
+        public bool gripWas;
     }
 
     private static readonly HashSet<Rigidbody> heldBodies = new HashSet<Rigidbody>();
@@ -67,10 +69,14 @@ public class SimpleGrab : MonoBehaviour
             dev.TryGetFeatureValue(UnityEngine.XR.CommonUsages.gripButton, out grip);
             dev.TryGetFeatureValue(UnityEngine.XR.CommonUsages.triggerButton, out trig);
         }
-        bool down = grip || trig;
+        bool down = trig;   // grab = TRIGGER (top button) on both controllers
 
         if (h.held == null) Aim(h, anchor); else if (h.line != null) h.line.enabled = false;
         if (down && !h.was && h.held == null) TryCatch(h, anchor);
+
+        // ATM: aim at a key with the ray and press the GRIP (inner button)
+        if (grip && !h.gripWas && h.key != null) h.key.Press();
+        h.gripWas = grip;
         if (h.held != null)
         {
             if (!down) Release(h);
@@ -121,24 +127,31 @@ public class SimpleGrab : MonoBehaviour
     {
         if (h.line == null) h.line = MakeLine(h.node == UnityEngine.XR.XRNode.LeftHand ? "Grab_Ray_Left" : "Grab_Ray_Right");
         h.target = null;
+        h.key = null;
         Vector3 o = anchor.position, d = anchor.forward;
         float end = 0.6f;
         RaycastHit best = default;
         float bestDist = float.MaxValue;
+        float keyDist = float.MaxValue;
         foreach (var hit in Physics.SphereCastAll(o, 0.02f, d, RayLength, ~0, QueryTriggerInteraction.Collide))
         {
+            var k = hit.collider.GetComponentInParent<AtmKey>();
+            if (k != null && hit.distance < keyDist) { keyDist = hit.distance; h.key = k; }
             var rb = hit.rigidbody;
             if (rb == null || heldBodies.Contains(rb)) continue;
             if (rb.GetComponentInParent<Grabbable>() == null && rb.GetComponentInChildren<Grabbable>() == null) continue;
             if (hit.distance < bestDist) { bestDist = hit.distance; best = hit; }
         }
         if (bestDist < float.MaxValue) { h.target = best.rigidbody; end = Mathf.Max(bestDist, 0.05f); }
+        if (h.key != null && keyDist < bestDist) { h.target = null; end = Mathf.Max(keyDist, 0.05f); }
         h.line.enabled = true;
         h.line.SetPosition(0, o);
         h.line.SetPosition(1, o + d * end);
-        Color c = h.target != null ? new Color(1f, 0.85f, 0.1f, 1f) : new Color(1f, 1f, 1f, 0.35f);
+        bool on = h.target != null || h.key != null;
+        Color c = h.key != null && h.target == null ? new Color(0.3f, 1f, 0.4f, 1f)      // green: an ATM key (press GRIP)
+                : on ? new Color(1f, 0.85f, 0.1f, 1f) : new Color(1f, 1f, 1f, 0.35f);    // yellow: grab with TRIGGER
         h.line.startColor = c; h.line.endColor = c;
-        h.line.widthMultiplier = h.target != null ? 0.006f : 0.003f;
+        h.line.widthMultiplier = on ? 0.006f : 0.003f;
     }
 
     private static Material lineMat;

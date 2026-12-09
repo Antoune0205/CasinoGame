@@ -191,6 +191,10 @@ public class DesktopTestController : MonoBehaviour
 
         if (kb.f1Key.wasPressedThisFrame) showHelp = !showHelp;
 
+        // Test shortcuts: F5 = in front of the blackjack table, F6 = in front of the roulette table.
+        if (!seated && kb.f5Key.wasPressedThisFrame) TeleportTo(new Vector3(-4f, 1.6f, 7f));
+        if (!seated && kb.f6Key.wasPressedThisFrame) TeleportTo(new Vector3(3.6f, 1.6f, 7f));
+
         // Look: mouse captured, or right click held.
         if (locked || mouse.rightButton.isPressed)
         {
@@ -223,6 +227,13 @@ public class DesktopTestController : MonoBehaviour
         }
         if (mouse.leftButton.wasReleasedThisFrame) Drop();
         if (held != null) Carry(kb.eKey.isPressed);
+    }
+
+    private void TeleportTo(Vector3 p)
+    {
+        transform.position = p;
+        yaw = 0f; pitch = 20f;
+        transform.rotation = Quaternion.Euler(pitch, yaw, 0);
     }
 
     // Left click on a grabbable object (chip, card, glass): pick it up until the button is released.

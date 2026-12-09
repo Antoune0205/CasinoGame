@@ -78,7 +78,7 @@ public class TableMenu : MonoBehaviour
         // seated at a table: A = main action, stick down = STAND / SKIP, B = LEAVE. Bets: grab your chips.
         if (table != null)
         {
-            if (!CasinoPlayer.Seated) table = null;
+            if (!CasinoPlayer.Seated) { Debug.Log("[TableMenu] not seated after PLAY at " + table.name); table = null; }
             else { SeatedControls(table); return; }
         }
 
@@ -121,7 +121,12 @@ public class TableMenu : MonoBehaviour
         Vector3 pos = seat.position + fwd * 0.9f + Vector3.up * 0.15f;   // fixed, above the table, in front of the seat
         messagePanel.ShowAt("<size=130%><color=#FFD24A>" + TableTitle(t) + "</color></size>\nPress <b>A</b> to sit down",
                             pos, Quaternion.LookRotation(pos - head.position, Vector3.up));
-        if (ok && PressSlot(t, "PLAY")) table = t;
+        if (ok)
+        {
+            bool pressed = PressSlot(t, "PLAY");
+            Debug.Log("[TableMenu] A near " + t.name + " -> PLAY pressed=" + pressed + " seated=" + CasinoPlayer.Seated);
+            if (pressed) table = t;
+        }
     }
 
     private void SeatedControls(MonoBehaviour t)
@@ -365,7 +370,7 @@ public class TableMenu : MonoBehaviour
         Vector3 fwd = Vector3.ProjectOnPlane(eyes.forward, Vector3.up).normalized;
         if (fwd == Vector3.zero) fwd = Vector3.forward;
         Vector3 right = Vector3.Cross(Vector3.up, fwd);
-        msgPos = eyes.position + fwd * 1.05f + Vector3.up * 0.22f;            // above the table, beyond the cards
+        msgPos = eyes.position + fwd * 1.15f + Vector3.up * 0.1f;             // above the table, beyond the cards
         menuPos = eyes.position + fwd * 0.7f + right * 0.42f - Vector3.up * 0.2f;
         msgRot = Quaternion.LookRotation(msgPos - eyes.position, Vector3.up);
         menuRot = Quaternion.LookRotation(menuPos - eyes.position, Vector3.up);
