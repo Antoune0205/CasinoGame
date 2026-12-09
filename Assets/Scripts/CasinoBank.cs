@@ -12,12 +12,39 @@ public static class CasinoBank
     public static int ChipTypes => ChipValues.Length;
 
     public const int StartAccount = 1000;   // money in the account at the start
-    public const int StartChipValue = 0;    // chip value at the start (0 = must visit an ATM first)
+    public const int StartChipValue = 0;    // extra chip value at the start, on top of StartChipsEach
+    public const int StartChipsEach = 1;    // chips of each colour at the start (1 white, 1 red, 1 blue, 1 green, 1 black = 141 $)
 
     public static int Account { get; private set; } = StartAccount;
-    private static int[] chips = new int[ChipValues.Length];
+    private static int[] chips = StartChips();
+
+    private static int[] StartChips()
+    {
+        var c = new int[ChipValues.Length];
+        for (int i = 0; i < c.Length; i++) c[i] = StartChipsEach;
+        return c;
+    }
 
     public static event Action Changed;
+
+    // VIP chip: bought at the ATM, given to the barman for the "VIP Special" drink.
+    public const int VipChipPrice = 200;
+    public static bool HasVipChip { get; private set; }
+
+    public static bool BuyVipChip()
+    {
+        if (HasVipChip || Account < VipChipPrice) return false;
+        Account -= VipChipPrice;
+        HasVipChip = true;
+        Changed?.Invoke();
+        return true;
+    }
+
+    public static void UseVipChip()
+    {
+        HasVipChip = false;
+        Changed?.Invoke();
+    }
 
     public static int ChipCount(int type) => chips[type];
 
@@ -97,8 +124,9 @@ public static class CasinoBank
     private static void ResetOnPlay()
     {
         Account = StartAccount;
-        chips = new int[ChipValues.Length];
+        chips = StartChips();
         AddChips(StartChipValue);
+        HasVipChip = false;
         Changed = null;
     }
 }
