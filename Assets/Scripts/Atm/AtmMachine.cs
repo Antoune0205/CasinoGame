@@ -73,6 +73,15 @@ public class AtmMachine : MonoBehaviour
         }
     }
 
+    // VIP chip: one at a time, paid from the account. It waits next to you when you go back to the casino.
+    public void BuyVip()
+    {
+        if (CasinoBank.HasVipChip) { Say("You already have a VIP chip. Give it to the barman!", true); return; }
+        if (CasinoBank.Account < CasinoBank.VipChipPrice) { Say("Not enough money for the VIP chip (" + CasinoBank.VipChipPrice + " $).", true); return; }
+        CasinoBank.BuyVipChip();
+        Say("VIP chip bought! Take it to the barman for a special drink...", false);
+    }
+
     public void Clear()
     {
         order = new int[CasinoBank.ChipTypes];
@@ -117,6 +126,7 @@ public class AtmMachine : MonoBehaviour
               .Append('\n');
         }
         sb.Append("</mspace>");
+        sb.Append("VIP chip (" + CasinoBank.VipChipPrice + " $): ").Append(CasinoBank.HasVipChip ? "<color=#FFD24A><b>OWNED</b></color>" : "-").Append('\n');
         sb.Append("\nOrder total: <b>").Append(OrderTotal()).Append(" $</b>\n");
         sb.Append(messageIsError ? "<color=#FF6060>" : "<color=#FFFFFF>").Append(message).Append("</color>");
         screen.text = sb.ToString();

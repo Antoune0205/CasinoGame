@@ -86,6 +86,7 @@ public class BarInteractive : MonoBehaviour
         public float maxHeight;
         public float fill;
         public bool served;
+        public bool special;   // VIP special drink -> blackout when finished
         public float gulpTimer;
     }
 
@@ -152,8 +153,14 @@ public class BarInteractive : MonoBehaviour
             if (kb.bKey.wasPressedThisFrame) OrderBeer();
             if (kb.cKey.wasPressedThisFrame) OrderCocktail();
             if (kb.f2Key.wasPressedThisFrame) OnGlassFinished(); // test: simulates a finished drink
+            if (kb.vKey.wasPressedThisFrame) OrderSpecial();    // test: VIP special drink
+            if (kb.kKey.wasPressedThisFrame) BlackoutSequence.Play(); // test: blackout right away
+#if UNITY_EDITOR
+            if (kb.xKey.wasPressedThisFrame) VipChipSpawner.TestGive(); // test: VIP chip as if bought at the ATM
+#endif
         }
 #endif
+        CheckVipChip();
         if (speech != null && barman != null)
             speech.transform.position = barman.position + Vector3.up * 2.15f;
 
@@ -183,7 +190,11 @@ public class BarInteractive : MonoBehaviour
             AudioSource.PlayClipAtPoint(gulpClip, g.go.transform.position, 0.7f);
             g.gulpTimer = 0.55f;
         }
-        if (g.fill <= 0f) OnGlassFinished();
+        if (g.fill <= 0f)
+        {
+            OnGlassFinished();
+            if (g.special) { g.special = false; BlackoutSequence.Play(); }
+        }
     }
 
     private void OnGlassFinished()
@@ -255,6 +266,47 @@ public class BarInteractive : MonoBehaviour
     [ContextMenu("TEST: order a cocktail")]
     public void OrderCocktail() { if (TooDrunk()) return; if (!busy) StartCoroutine(Serve(false)); }
 
+    // ------------------------------------------------------------------ VIP chip -> special drink
+    [ContextMenu("TEST: order the VIP special")]
+    public void OrderSpecial() { if (!busy) StartCoroutine(Serve(false, true)); }
+
+    private GameObject vipChip;
+    private float vipSearchTimer;
+
+    // The VIP chip put down on the counter (near the delivery spot or the barman) is taken by the barman.
+    private void CheckVipChip()
+    {
+        if (busy || deliverySpot == null) return;
+        if (vipChip == null)
+        {
+            vipSearchTimer -= Time.deltaTime;
+            if (vipSearchTimer > 0f) return;
+            vipSearchTimer = 0.5f;
+            vipChip = GameObject.Find("Chip_VIP");
+            if (vipChip == null) return;
+        }
+        Vector3 p = vipChip.transform.position;
+        bool onCounter = Vector3.Distance(p, deliverySpot.position) < 0.6f
+                         || (barman != null && Vector3.Distance(p, barman.position + Vector3.up * 1.1f) < 0.7f);
+        var rb = vipChip.GetComponent<Rigidbody>();
+        bool resting = rb == null || rb.isKinematic || rb.linearVelocity.sqrMagnitude < 0.01f;
+        if (!onCounter || !resting) return;
+        Destroy(vipChip);
+        vipChip = null;
+        CasinoBank.UseVipChip();
+        var display = GameObject.Find("VIP_Display");   // the stand, its label and light go away too
+        if (display != null) display.SetActive(false);
+        OrderSpecial();
+    }
+
+    // Called by the blackout: the player wakes up with a light hangover.
+    public void Hangover()
+    {
+        DrinksFinished = 0;
+        targetDrunk = 0.3f;
+        Drunkness = 0.3f;
+    }
+
     private bool TooDrunk()
     {
         if (Drunkness < 0.9f) return false;
@@ -280,10 +332,10 @@ public class BarInteractive : MonoBehaviour
         }
     }
 
-    private IEnumerator Serve(bool beer)
+    private IEnumerator Serve(bool beer, bool special = false)
     {
         busy = true;
-        Say(beer ? "One beer, coming right up!" : "One cocktail, coming right up!");
+        Say(special ? "A VIP chip... The house special, then. Are you sure?" : beer ? "One beer, coming right up!" : "One cocktail, coming right up!");
         PlayOneShot(dingClip, 0.6f);
 
         Transform station = beer ? beerStation : cocktailStation;
@@ -291,9 +343,10 @@ public class BarInteractive : MonoBehaviour
         FaceCustomers();
 
         Glass g = Spawn(beer ? beerTemplate : cocktailTemplate, station.position);
+        g.special = special;
         if (!beer && g.liquid != null)
         {
-            Color c = CocktailColors[Random.Range(0, CocktailColors.Length)];
+            Color c = special ? new Color(0.65f, 0.1f, 1f, 0.9f) : CocktailColors[Random.Range(0, CocktailColors.Length)];
             g.liquid.material.SetColor("_BaseColor", c);
             if (cocktailStream != null) cocktailStream.material.SetColor("_BaseColor", c);
         }
@@ -347,7 +400,7 @@ public class BarInteractive : MonoBehaviour
         yield return MoveTo(g.go.transform, deliverySpot.position, 0.5f);
         g.rb.isKinematic = false;
         g.served = true;
-        Say(beer ? "Here's your beer. Cheers!" : "Here's your cocktail. Enjoy!");
+        Say(special ? "The VIP Special. Drink it slowly..." : beer ? "Here's your beer. Cheers!" : "Here's your cocktail. Enjoy!");
         PlayOneShot(dingClip, 0.6f);
         yield return Wave(1.4f);
 

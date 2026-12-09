@@ -25,6 +25,7 @@ public class NpcAnimator : MonoBehaviour
     public bool randomizeSkin = true;   // different clothes / hair / skin colors
     public int skinSeed;                // same seed = same outfit at every launch
     public bool lookAtPlayer = true;    // turns the head towards the player when they walk by
+    public bool seated;                 // sitting on a chair: the body never turns, only the head
 
     private Animator anim;
     private PlayableGraph graph;
@@ -95,7 +96,7 @@ public class NpcAnimator : MonoBehaviour
     {
         if (!mixer.IsValid()) return;
         // when idle: small changes of direction, like someone looking elsewhere
-        if ((waypoints == null || waypoints.Length < 2) && current != walkIndex)
+        if (!seated && (waypoints == null || waypoints.Length < 2) && current != walkIndex)
         {
             turnTimer -= Time.deltaTime;
             if (turnTimer <= 0f)

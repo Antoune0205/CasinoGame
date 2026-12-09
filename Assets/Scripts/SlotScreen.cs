@@ -7,7 +7,9 @@ using ithappy.Casino;
 // "Full screen" of a slot machine (like the ATM screen).
 // PLAY on a machine -> the player sits on the stool, and a big screen appears in front of them:
 // in the center, the machine's REAL interface (filmed live by a small camera), on the sides
-// the chips, the bet, the message and the luck meter, at the bottom BET - / BET + / SPIN / EXIT.
+// the chips, the bet, the message and the luck meter, at the bottom EXIT. SPIN = pull the lever on the chip shelf.
+// Real chips (SlotChips): a shelf under the screen holds the player's chips, a coin slot and a payout tray.
+// The bet is the chips dropped into the slot; wins drop chips in the tray.
 // Odds: 1 in 5, and a guaranteed win after 4 losses in a row (LUCKY METER).
 // A single screen in the scene, moved to the machine being played. Built by the menu "Casino/12".
 public class SlotScreen : MonoBehaviour
@@ -19,18 +21,17 @@ public class SlotScreen : MonoBehaviour
 
     private static readonly int[] Multipliers = { 3, 4, 6, 10, 20 };
     private static readonly float[] MultWeight = { 0.35f, 0.27f, 0.2f, 0.12f, 0.06f };
-    private static readonly int[] Bets = { 1, 5, 10, 25, 50, 100 };
 
     private GameObject visual;
     private Camera feedCam;
-    private TextMeshPro message, chips, betText, meterLabel, spinLabel;
+    private TextMeshPro message, chips, betText, meterLabel;
     private Renderer[] bulbs, meter;
     private MaterialPropertyBlock mpb;
     private AudioSource audioSrc;
     private AudioClip tick, coin, noMoney;
 
     private SlotMachinePlay current;
-    private int betIndex = 2;
+    private SlotChips realChips;
     private bool spinning;
     private float winFlash, msgPulse;
     private static int lossStreak;
@@ -47,7 +48,6 @@ public class SlotScreen : MonoBehaviour
         chips = Find<TextMeshPro>("Chips");
         betText = Find<TextMeshPro>("Bet");
         meterLabel = Find<TextMeshPro>("Text_Chance");
-        spinLabel = Find<TextMeshPro>("Buttons/Spin_Button_Label");
         bulbs = visual.transform.Find("Lights").GetComponentsInChildren<Renderer>();
         meter = visual.transform.Find("Chance").GetComponentsInChildren<Renderer>();
         var camT = transform.Find("Camera_Machine");
@@ -59,7 +59,42 @@ public class SlotScreen : MonoBehaviour
         tick = Tone("Tick", 900f, 0.06f, 0.3f, 0f);
         coin = Tone("Coin", 1320f, 0.25f, 0.25f, 600f);
         noMoney = Tone("NoMoney", 170f, 0.35f, 0.35f, 0f);
+        var info = Find<TextMeshPro>("Pay_Info");
+        if (info != null) info.text = "WIN x3 to x20\n<size=75%>1 chance in 5</size>";
         visual.SetActive(false);
+
+        // no dark sphere around the head: the casino stays visible around the screen while playing
+        var backdrop = visual.transform.Find("Backdrop");
+        if (backdrop != null) backdrop.gameObject.SetActive(false);
+
+        // no BET + / BET - buttons (older scenes still have them): the bet is the chips dropped into the coin slot
+        // no SPIN button either: the lever on the chip shelf spins (Enter / A still work)
+        foreach (var n in new[] { "Buttons/Minus_Bet_Button", "Buttons/Plus_Bet_Button", "Buttons/Spin_Button", "Buttons/Spin_Button_Label" })
+        {
+            var b = visual.transform.Find(n);
+            if (b != null) Destroy(b.gameObject);
+        }
+
+        // EXIT on the left side of the screen (the scene may still have it on the right): button and its label
+        var buttons = visual.transform.Find("Buttons");
+        if (buttons != null)
+            foreach (Transform b in buttons)
+                if (b.name.StartsWith("Quit_Button"))
+                {
+                    var lp = b.localPosition;
+                    b.localPosition = new Vector3(-Mathf.Abs(lp.x), lp.y, lp.z);
+                }
+
+        realChips = gameObject.AddComponent<SlotChips>();
+        realChips.Changed = Refresh;
+        realChips.CanInsert = () => !spinning && current != null;
+        realChips.Pulled = Spin;
+    }
+
+    private void Start()
+    {
+        foreach (var t in FindObjectsByType<TextMeshPro>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            if (t.name == "Play_Label") t.text = "<color=#FFD24A>PLAY</color>";
     }
 
     private T Find<T>(string path) where T : Component
@@ -84,16 +119,18 @@ public class SlotScreen : MonoBehaviour
         visual.SetActive(true);
         AimFeedCamera(game);
         if (game.SeatEyes != null) CasinoPlayer.Sit(game.SeatEyes);
+        FullScreen(game);
         bool desktopTest = GameObject.Find("[DesktopTestController]") != null;
         if (XRSettings.isDeviceActive && !desktopTest) StartCoroutine(FitToHead());
 
-        while (betIndex > 0 && Bets[betIndex] > CasinoBank.Credits) betIndex--;
+        realChips.Open(transform);
         if (CasinoBank.Credits <= 0) Say(NoChips);
-        else Say("PRESS <color=#FFD24A>SPIN</color>");
+        else Say(InsertChip);
         Refresh();
     }
 
     private const string NoChips = "<color=#FF5050>NO CHIPS!</color> <size=70%>Buy chips at the ATM</size>";
+    private const string InsertChip = "<color=#FFD24A>INSERT A CHIP</color>\n<size=70%>Drop a chip in the slot below, then pull the lever</size>";
 
     // Camera that films the machine's screen (reels + top panel), placed just in front.
     private void AimFeedCamera(SlotMachinePlay game)
@@ -148,6 +185,7 @@ public class SlotScreen : MonoBehaviour
         feedCam.orthographicSize = halfH;
         feedCam.nearClipPlane = 0.01f;
         feedCam.farClipPlane = edge + 1.5f;
+        feedCam.cullingMask &= ~(1 << 1);   // don't film the dark sphere (TransparentFX layer)
         feedCam.enabled = true;
     }
 
@@ -169,6 +207,29 @@ public class SlotScreen : MonoBehaviour
         return any;
     }
 
+    // Full screen: the dark sphere closes around the eyes; without a headset the camera zoom
+    // is set so that the screen touches the top and bottom of the window.
+    private void FullScreen(SlotMachinePlay game)
+    {
+        var backdrop = visual.transform.Find("Backdrop");
+        Vector3 eyes = game.SeatEyes != null ? game.SeatEyes.position : (Camera.main != null ? Camera.main.transform.position : transform.position);
+        transform.rotation = Quaternion.LookRotation(transform.position - eyes, Vector3.up);   // face the eyes: a perfect rectangle
+        if (backdrop != null) backdrop.position = eyes;
+        var cam = Camera.main;
+        if (cam != null && GameObject.Find("[DesktopTestController]") != null)
+        {
+            float d = Vector3.Distance(eyes, transform.position);
+            d = Mathf.Max(d, 0.2f);
+            // fit the whole frame: its height (0.74 m) or its width (1.28 m), whichever limits for this window shape
+            float halfV = Mathf.Max(Mathf.Atan(0.37f / d), Mathf.Atan(0.64f / (d * Mathf.Max(cam.aspect, 0.5f))));
+            // ...and the chip shelf under the screen (SlotChips), so the chips can be grabbed with the mouse
+            Vector3 flat = Vector3.ProjectOnPlane(transform.position - eyes, Vector3.up).normalized;
+            Vector3 shelfFront = transform.position + Vector3.up * -0.42f - flat * 0.30f;
+            halfV = Mathf.Max(halfV, Vector3.Angle(transform.position - eyes, shelfFront - eyes) * Mathf.Deg2Rad);
+            cam.fieldOfView = 2f * halfV * 1.06f * Mathf.Rad2Deg;   // small margin
+        }
+    }
+
     // VR: the screen goes to the real height of the head.
     private IEnumerator FitToHead()
     {
@@ -178,31 +239,29 @@ public class SlotScreen : MonoBehaviour
         Vector3 p = transform.position;
         p.y = Mathf.Clamp(cam.transform.position.y - 0.18f, 0.95f, 1.6f);
         transform.position = p;
+        var backdrop = visual.transform.Find("Backdrop");
+        if (backdrop != null) backdrop.position = cam.transform.position;   // the dark sphere around the real head
     }
 
     public void Exit()
     {
         if (spinning) return;
         visual.SetActive(false);
+        realChips.Close();   // chips not spun come back
         if (feedCam != null) feedCam.enabled = false;
         if (current != null && current.StandSpot != null) CasinoPlayer.Stand(current.StandSpot);
         current = null;
     }
 
-    public void BetUp() { if (spinning) return; betIndex = Mathf.Min(betIndex + 1, Bets.Length - 1); Beep(); Refresh(); }
-    public void BetDown() { if (spinning) return; betIndex = Mathf.Max(betIndex - 1, 0); Beep(); Refresh(); }
-
     // ------------------------------------------------------------------ draw
     public void Spin()
     {
         if (spinning || current == null) return;
-        int bet = Bets[betIndex];
-        if (!CasinoBank.TryBet(bet))
+        if (!realChips.Commit(out int bet))   // the chips in the slot are the bet
         {
-            Debug.Log("[Casino] SPIN refused: bet " + bet + " $, chips " + CasinoBank.Credits + " $ (buy chips at the ATM)");
             audioSrc.PlayOneShot(noMoney);
             msgPulse = 1.5f;
-            Say(CasinoBank.Credits <= 0 ? NoChips : "<color=#FF5050>NOT ENOUGH CHIPS</color>\n<size=70%>Lower your bet</size>");
+            Say(CasinoBank.Credits <= 0 ? NoChips : InsertChip);
             return;
         }
 
@@ -233,15 +292,16 @@ public class SlotScreen : MonoBehaviour
             int mult = Multipliers[WeightedIndex()];
             int gain = bet * mult;
             CasinoBank.Win(gain);
+            realChips.DropWinnings(gain);   // real chips fall into the tray
             winFlash = 3f;
             msgPulse = 3f;
-            Say("<color=#FFD24A>" + (mult >= 10 ? "JACKPOT!" : "BIG WIN!") + "</color>\n<size=75%>x" + mult + "  +" + gain + " $</size>");
+            Say("<color=#FFD24A>" + (mult >= 10 ? "JACKPOT!" : "BIG WIN!") + "</color>\n<size=75%>x" + mult + "  +" + gain + " $  - take your chips from the tray</size>");
             current.ShowResult(true, gain);
             for (int i = 0; i < 4; i++) { audioSrc.PlayOneShot(coin); yield return new WaitForSeconds(0.12f); }
         }
         else
         {
-            Say(lossStreak >= guaranteedAfter ? "NO LUCK...\n<size=70%><color=#FFD24A>Next spin WINS!</color></size>" : "NO LUCK...\n<size=70%>Try again!</size>");
+            Say(lossStreak >= guaranteedAfter ? "NO LUCK...\n<size=70%><color=#FFD24A>Next spin WINS!</color> Insert a chip</size>" : "NO LUCK...\n<size=70%>Insert a chip to try again!</size>");
             current.ShowResult(false, 0);
         }
         Refresh();
@@ -262,6 +322,7 @@ public class SlotScreen : MonoBehaviour
         var kb = UnityEngine.InputSystem.Keyboard.current;
         if (kb != null && (kb.f9Key.wasPressedThisFrame || kb.jKey.wasPressedThisFrame) && !spinning) TestNearest();
 #endif
+        HandleShortcuts();
         if (!visual.activeSelf) return;
         float dt = Time.deltaTime;
 
@@ -284,6 +345,62 @@ public class SlotScreen : MonoBehaviour
 
         msgPulse = Mathf.Max(0f, msgPulse - dt);
         message.transform.localScale = Vector3.one * (1f + (msgPulse > 0f ? 0.12f * Mathf.Abs(Mathf.Sin(Time.time * 8f)) : 0f));
+    }
+
+    // ------------------------------------------------------------------ keyboard + controller shortcuts
+    // Keyboard: Enter / Space = PLAY (nearest machine in front of you) then SPIN, Backspace = EXIT.
+    // Controllers: A = PLAY / SPIN, B = EXIT. Much easier than aiming in VR. (The bet: chips dropped into the slot.)
+
+    private void HandleShortcuts()
+    {
+        if (spinning) return;
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        ReadXrButtons(out bool xrA, out bool xrB);
+        bool play = (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
+                    || OVRInput.GetDown(OVRInput.Button.One) || xrA;
+        bool exit = (kb != null && kb.backspaceKey.wasPressedThisFrame) || OVRInput.GetDown(OVRInput.Button.Two) || xrB;
+        if (visual.activeSelf)
+        {
+            if (play) Spin();
+            else if (exit) Exit();
+        }
+        else if (play)
+        {
+            var near = MachineInFront();
+            if (near != null) near.Play();   // same as pressing its PLAY button
+        }
+    }
+
+    // Same buttons read through Unity's generic XR input (works with any OpenXR setup, even without OVRManager).
+    private bool lastA, lastB;
+    private void ReadXrButtons(out bool aDown, out bool bDown)
+    {
+        aDown = bDown = false;
+        var right = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.RightHand);
+        if (!right.isValid) { lastA = lastB = false; return; }
+        right.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool a);
+        right.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool b);
+        aDown = a && !lastA; bDown = b && !lastB;
+        lastA = a; lastB = b;
+    }
+
+    // the closest playable machine within 2.5 m, roughly in front of the player
+    private static SlotMachinePlay MachineInFront()
+    {
+        var cam = Camera.main;
+        if (cam == null) return null;
+        Vector3 eye = cam.transform.position;
+        Vector3 fwd = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
+        SlotMachinePlay best = null;
+        float bestD = 2.5f;
+        foreach (var g in FindObjectsByType<SlotMachinePlay>(FindObjectsSortMode.None))
+        {
+            Vector3 to = g.transform.position - eye; to.y = 0f;
+            float d = to.magnitude;
+            if (d > bestD || (d > 0.3f && Vector3.Dot(to / d, fwd) < 0.3f)) continue;
+            bestD = d; best = g;
+        }
+        return best;
     }
 
 #if UNITY_EDITOR
@@ -315,12 +432,11 @@ public class SlotScreen : MonoBehaviour
     private void Refresh()
     {
         if (chips == null) return;
-        int bet = Bets[betIndex];
-        chips.text = "CHIPS <color=#7CFC7C>" + CasinoBank.Credits + " $</color>";
-        betText.text = "BET <color=#FFD24A>" + bet + " $</color>";
-        meterLabel.text = lossStreak >= guaranteedAfter ? "<color=#FFD24A>LUCKY METER FULL!</color>" : "LUCKY METER";
-        if (spinLabel != null)
-            spinLabel.text = CasinoBank.Credits >= bet ? "<color=#FFD24A>SPIN</color>" : "<color=#FF5050>NO CHIPS</color>";
+        int bet = realChips != null ? realChips.Bet : 0;
+        int credits = CasinoBank.Credits - bet;   // the chips in the slot are not yours any more
+        chips.text = "CHIPS\n<size=140%><color=#7CFC7C>" + credits + " $</color></size>";
+        betText.text = "BET\n<size=140%><color=#FFD24A>" + bet + " $</color></size>";
+        meterLabel.text = lossStreak >= guaranteedAfter ? "<color=#FFD24A>LUCKY METER\nFULL!</color>" : "LUCKY METER";
     }
 
     private void Beep() { audioSrc.PlayOneShot(tick); }

@@ -1059,7 +1059,8 @@ public class BlackjackTableGame : MonoBehaviour
 
     // the total's text sits on a small "..._Badge" panel (dark background) that turns towards the player
     private static Transform BadgeOf(TextMeshPro t) =>
-        t.transform.parent != null && t.transform.parent.name.EndsWith("Badge") ? t.transform.parent : t.transform;
+        t.transform.parent != null && (t.transform.parent.name.EndsWith("Badge") || t.transform.parent.name.StartsWith("Badge"))   // "Player_Badge" (before the translation: "Badge_Joueur")
+            ? t.transform.parent : t.transform;
 
     private static void SetBadge(TextMeshPro t, string text)
     {
