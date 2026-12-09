@@ -49,6 +49,7 @@ public class TableMenu : MonoBehaviour
     private static void Spawn()
     {
         Active = false;
+        chairCache.Clear();
         if (FindAnyObjectByType<BarInteractive>() == null && FindAnyObjectByType<BlackjackTableGame>() == null
             && FindAnyObjectByType<RouletteTableGame>() == null) return;
         new GameObject("[TableMenu]").AddComponent<TableMenu>();
@@ -91,8 +92,12 @@ public class TableMenu : MonoBehaviour
             foreach (var t in Tables())
             {
                 var seat = SeatOf(t);
-                if (seat == null || seat == leftSeat || Flat(seat.position - head.position) > SitDistance) continue;
-                if (PressSlot(t, "PLAY")) { table = t; selected = 0; return; }
+                if (seat == null || seat == leftSeat) continue;
+                bool near = Flat(seat.position - head.position) < SitDistance;
+                if (!near)
+                    foreach (var chair in ChairsOf(t))
+                        if (Flat(chair - head.position) < SitDistance) { near = true; break; }
+                if (near && PressSlot(t, "PLAY")) { table = t; selected = 0; return; }
             }
         }
 
@@ -111,6 +116,29 @@ public class TableMenu : MonoBehaviour
     {
         foreach (var b in FindObjectsByType<BlackjackTableGame>(FindObjectsSortMode.None)) yield return b;
         foreach (var r in FindObjectsByType<RouletteTableGame>(FindObjectsSortMode.None)) yield return r;
+    }
+
+    // the chairs around a table (any chair within 2.3 m of it): sitting on any of them starts the game
+    private static readonly Dictionary<MonoBehaviour, List<Vector3>> chairCache = new Dictionary<MonoBehaviour, List<Vector3>>();
+    private static readonly string[] ChairWords = { "chair", "chaise", "stool", "tabouret", "seat", "siege", "armchair" };
+
+    private static List<Vector3> ChairsOf(MonoBehaviour t)
+    {
+        if (chairCache.TryGetValue(t, out var list) && list != null) return list;
+        list = new List<Vector3>();
+        Vector3 c = t.transform.position;
+        foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+        {
+            string n = r.name.ToLower();
+            string p = r.transform.parent != null ? r.transform.parent.name.ToLower() : "";
+            if (!ChairWords.Any(w => n.Contains(w) || p.Contains(w))) continue;
+            if (r.GetComponentInParent<Animator>() != null) continue;   // not the characters
+            Vector3 pos = r.bounds.center;
+            if (Flat(pos - c) > 2.3f) continue;
+            list.Add(pos);
+        }
+        chairCache[t] = list;
+        return list;
     }
 
     private static Transform SeatOf(MonoBehaviour t) =>

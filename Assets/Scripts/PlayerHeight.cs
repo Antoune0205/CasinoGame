@@ -29,7 +29,7 @@ public class PlayerHeight : MonoBehaviour
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetOnPlay() { instance = null; sceneEye = -1f; autoOffset = 0f; manualOffset = 0f; }
+    private static void ResetOnPlay() { instance = null; sceneEye = -1f; autoOffset = 0f; manualOffset = 0f; seatedExtra = 0f; }
 
     private void OnEnable() { SceneManager.sceneLoaded += OnSceneLoaded; }
     private void OnDisable() { SceneManager.sceneLoaded -= OnSceneLoaded; }
@@ -38,19 +38,42 @@ public class PlayerHeight : MonoBehaviour
 
     // ------------------------------------------------------------------ manual adjustment
     // Left controller X = higher, Y = lower (5 cm per press). Keyboard: Page Up / Page Down.
-    private static float autoOffset, manualOffset;
+    private static float autoOffset, manualOffset, seatedExtra;
+    private float seatTimer;
     private bool lastX, lastY;
+
+    // Seated at a table: the eyes go exactly where the table expects them (seat pose), so the hands are
+    // at table height and the chips can be grabbed. Standing up again restores the standing height.
+    private void SeatedHeight()
+    {
+        if (!VrComfort.HeadTracked()) return;
+        if (!CasinoPlayer.Seated || CasinoPlayer.SeatPose == null)
+        {
+            if (seatedExtra != 0f) { seatedExtra = 0f; Apply(); }
+            return;
+        }
+        seatTimer -= Time.deltaTime;
+        if (seatTimer > 0f) return;
+        seatTimer = 0.5f;
+        var rig = FindAnyObjectByType<OVRCameraRig>();
+        if (rig == null || rig.centerEyeAnchor == null) return;
+        float delta = CasinoPlayer.SeatPose.position.y - rig.centerEyeAnchor.position.y;
+        if (Mathf.Abs(delta) < 0.03f) return;
+        seatedExtra += delta;
+        Apply();
+    }
 
     private static void Apply()
     {
         var rig = FindAnyObjectByType<OVRCameraRig>();
         if (rig == null || rig.trackingSpace == null) return;
         Vector3 p = rig.trackingSpace.localPosition;
-        rig.trackingSpace.localPosition = new Vector3(p.x, autoOffset + manualOffset, p.z);
+        rig.trackingSpace.localPosition = new Vector3(p.x, autoOffset + manualOffset + seatedExtra, p.z);
     }
 
     private void Update()
     {
+        SeatedHeight();
         int step = 0;
         var left = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.LeftHand);
         if (left.isValid)
