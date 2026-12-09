@@ -71,7 +71,7 @@ public static class CasinoRouletteScene
         }
 
         HideOldTable(zone.transform);
-        CasinoRouletteChips.DeleteDecorativeChips();   // the player's real chips are now on the table (RouletteTableGame)
+        CasinoRouletteChips.DeleteOldChips();   // the player's real chips are now on the table (RouletteTableGame)
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
@@ -233,12 +233,7 @@ public static class CasinoRouletteScene
             AssetDatabase.LoadAssetAtPath<Material>("Assets/Casino/Materials/Green_Chip.mat"),
             AssetDatabase.LoadAssetAtPath<Material>("Assets/Casino/Materials/Black_Chip.mat"),
         };
-        for (int i = 0; i < 8; i++)
-        {
-            var stack = CasinoDecor.Prim(root, PrimitiveType.Cylinder, "Stack_" + i,
-                new Vector3(0.11f + i * 0.054f, H + 0.049f, 0.405f), new Vector3(0.036f, 0.025f, 0.036f), chipMats[i % 4] ?? black);
-            Object.DestroyImmediate(stack.GetComponent<Collider>());
-        }
+        // (no decorative chip stacks in the tray: the only chips on the table are the player's)
 
         // -- stools: the player in the center of the table, two free seats
         var stools = CasinoDecor.Group(root, "Stools");
@@ -284,7 +279,7 @@ public static class CasinoRouletteScene
         game.turret = turret;
         game.layout = layout;
         game.dolly = dolly;
-        game.playerChips = B.Marker(g, "Player_Chips", new Vector3(SeatX, H + 0.001f, -HalfZ + 0.12f), Quaternion.identity);
+        game.playerChips = B.Marker(g, "Player_Chips", new Vector3(0.3f, H + 0.001f, -0.19f), Quaternion.identity);   // just below the betting layout
         game.chipTray = B.Marker(g, "Dealer_Chips", new Vector3(0.3f, H + 0.026f, 0.405f), Quaternion.identity);
         game.chipMaterials = chipMats;
         CasinoRouletteChips.AssignChipAssets(game);
