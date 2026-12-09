@@ -48,6 +48,8 @@ public class ReadablePanel : MonoBehaviour
         return p;
     }
 
+    public float MinY = float.NegativeInfinity;   // never below this height (e.g. the table top)
+
     public void Show(string text)
     {
         if (string.IsNullOrEmpty(text)) { Hide(); return; }
@@ -81,6 +83,7 @@ public class ReadablePanel : MonoBehaviour
         if (fwd == Vector3.zero) fwd = Vector3.forward;
         Vector3 right = Vector3.Cross(Vector3.up, fwd);
         Vector3 target = head.position + fwd * offset.z + Vector3.up * offset.y + right * offset.x;
+        if (target.y < MinY) target.y = MinY;
         // follows the head slowly (no shaking), jumps when it gets far
         if (snap || (transform.position - target).sqrMagnitude > 0.6f * 0.6f) transform.position = target;
         else transform.position = Vector3.Lerp(transform.position, target, Time.deltaTime * 3f);

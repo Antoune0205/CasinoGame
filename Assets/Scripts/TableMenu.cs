@@ -58,7 +58,7 @@ public class TableMenu : MonoBehaviour
     private void Awake()
     {
         // menu: right, a bit low; table messages: straight ahead, at eye height (letters ~3 cm at ~0.9 m)
-        menuPanel = ReadablePanel.Create("TableMenu_Panel", 420f, 30f, new Vector3(0.32f, -0.22f, 0.8f), TextAlignmentOptions.Left);
+        menuPanel = ReadablePanel.Create("TableMenu_Panel", 420f, 30f, new Vector3(0.3f, -0.18f, 0.75f), TextAlignmentOptions.Left);
         messagePanel = ReadablePanel.Create("TableMessage_Panel", 620f, 30f, new Vector3(-0.08f, 0.02f, 0.95f), TextAlignmentOptions.Center);
     }
 
@@ -211,7 +211,7 @@ public class TableMenu : MonoBehaviour
         Active = entries != null && entries.Count > 0;
         if (!Active) { menuPanel.Hide(); messagePanel.Hide(); HideTableScreen(null); return; }
         ComputeAnchors(title);
-        if (table != null) { messagePanel.ShowAt(TableMessage(table), msgPos, msgRot); HideTableScreen(table); }
+        if (table != null) { messagePanel.ShowAt("<size=130%><color=#FFD24A>" + title + "</color></size>\n" + TableMessage(table), msgPos, msgRot); HideTableScreen(table); }
         else { messagePanel.Hide(); HideTableScreen(null); }
 
         // input
@@ -253,7 +253,7 @@ public class TableMenu : MonoBehaviour
 
         // text
         var sb = new StringBuilder();
-        sb.Append("<size=120%><b><color=#FFD24A>").Append(title).Append("</color></b></size>\n");
+        if (table == null) sb.Append("<size=120%><b><color=#FFD24A>").Append(title).Append("</color></b></size>\n");   // at a table the title is on the fixed panel
         for (int i = 0; i < entries.Count; i++)
         {
             bool sel = i == selected;
@@ -263,7 +263,13 @@ public class TableMenu : MonoBehaviour
         }
         sb.Append("<size=65%><color=#C0C0D0>Stick: choose" + (entries.Any(e => e.left_right != null) ? " (left/right: change)" : "")
                   + "   A: OK" + (table != null ? "   B: leave" : "") + "</color></size>");
-        menuPanel.ShowAt(sb.ToString(), menuPos, menuRot);
+        if (table != null)
+        {
+            // the actions (RULES, LEAVE, DEAL...) follow the head, but never go under the table top
+            menuPanel.MinY = TableTop(table) + 0.12f;
+            menuPanel.Show(sb.ToString());
+        }
+        else menuPanel.ShowAt(sb.ToString(), menuPos, menuRot);
     }
 
     // ------------------------------------------------------------------ fixed places for the panels
@@ -314,6 +320,13 @@ public class TableMenu : MonoBehaviour
 
     private static string Visible(TextMeshPro t) =>
         t != null && t.gameObject.activeInHierarchy && !string.IsNullOrWhiteSpace(t.text) ? t.text : null;
+
+    private static float TableTop(MonoBehaviour t)
+    {
+        if (t is BlackjackTableGame b && b.betCircle != null) return b.betCircle.position.y;
+        if (t is RouletteTableGame r && r.layout != null) return r.layout.position.y;
+        return t.transform.position.y + 0.8f;
+    }
 
     private static float Flat(Vector3 v) { v.y = 0f; return v.magnitude; }
 }

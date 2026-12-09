@@ -32,6 +32,31 @@ public class AtmReadable : MonoBehaviour
 
     private void OnDestroy() { if (panel != null) Destroy(panel.gameObject); }
 
+    // VR: the keypad (chips, + / -, BUY, VIP, EXIT) comes in front of the player, at chest height,
+    // tilted like a desk, within reach of the hands. Without a headset nothing moves.
+    private System.Collections.IEnumerator Start()
+    {
+        for (float t = 0f; t < 10f && !VrComfort.HeadTracked(); t += Time.deltaTime) yield return null;
+        if (!VrComfort.HeadTracked()) yield break;
+        yield return new WaitForSeconds(1f);   // let the room put the player in front of the ATM
+        var buy = FindKey("Key_Buy");
+        var head = VrComfort.Head();
+        if (buy == null || buy.parent == null || head == null) yield break;
+        Transform pad = buy.parent;
+        Vector3 fwd = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
+        if (fwd == Vector3.zero) fwd = Vector3.forward;
+        pad.position = head.position + fwd * 0.42f - Vector3.up * 0.4f;
+        pad.rotation = Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(30f, 0f, 0f);
+        Debug.Log("[ATM] Keypad moved within reach of the player (VR).");
+    }
+
+    private Transform FindKey(string name)
+    {
+        foreach (var t in transform.root.GetComponentsInChildren<Transform>(true)) if (t.name == name) return t;
+        foreach (var t in FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None)) if (t.name == name) return t;
+        return null;
+    }
+
     private void LateUpdate()
     {
         if (atm == null || atm.Screen == null) { panel.Hide(); return; }

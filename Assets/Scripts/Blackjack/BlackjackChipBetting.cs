@@ -4,28 +4,32 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Blackjack with real chips: once seated, 4 stacks of grabbable chips (5, 10, 25, 100) appear in front of the player.
-// Grab a chip (grip button, or hold left click in desktop mode) and drop it on the glowing yellow circle: it is added
-// to the bet. Dropped anywhere else, it goes back to its stack. Then DEAL (button or menu).
-// Added at runtime next to every BlackjackTableGame: nothing to set up.
+// Blackjack with YOUR chips (the ones bought at the ATM): once seated, your chips (1, 5, 10, 25, 100) are stacked
+// in front of you, one stack per value, as many as you own (max 10 shown per stack).
+// Grab a chip (grip button, or hold left click in desktop mode) and drop it on the glowing yellow circle, the only
+// betting zone of the player, as in a real casino: it is added to your bet. Dropped anywhere else, it goes back.
+// Then DEAL. After the round, the stacks show what you own again. Added at runtime: nothing to set up.
 public class BlackjackChipBetting : MonoBehaviour
 {
-    private static readonly int[] Values = { 5, 10, 25, 100 };
-    private const int PerStack = 4;
+    private const int MaxShown = 10;
     private const float DropRadius = 0.13f;
 
     private BlackjackTableGame game;
     private GameObject chipPrefab;
+    private Material whiteMat;
     private readonly List<Chip> chips = new List<Chip>();
+    private readonly int[] committed = new int[CasinoBank.ChipTypes];   // chips of each type already in the bet
     private GameObject zone;
+    private readonly List<GameObject> labels = new List<GameObject>();
     private bool spawned;
+    private Vector3 toPlayer, side;
 
     private class Chip
     {
         public GameObject go;
         public Rigidbody rb;
         public Grabbable grab;
-        public int value;
+        public int type;
         public Vector3 home;
         public bool held;
     }
@@ -50,8 +54,8 @@ public class BlackjackChipBetting : MonoBehaviour
     {
         game = GetComponent<BlackjackTableGame>();
         var rou = FindAnyObjectByType<RouletteTableGame>();
-        chipPrefab = rou != null ? rou.chipPrefab : null;   // the casino's grabbable chip
-        if (chipPrefab == null) chipPrefab = Resources.Load<GameObject>("Chip_VIP");
+        chipPrefab = rou != null ? rou.chipPrefab : null;      // the casino's grabbable chip
+        whiteMat = rou != null ? rou.whiteChipMaterial : null;
     }
 
     private bool SeatedHere => CasinoPlayer.Seated && CasinoPlayer.SeatPose != null && game.seatEyes != null
@@ -65,15 +69,20 @@ public class BlackjackChipBetting : MonoBehaviour
         else if (!want && spawned) Despawn();
         if (!spawned) return;
 
+        if (game.CurrentBet == 0) System.Array.Clear(committed, 0, committed.Length);   // new round: all your chips are back
         if (zone != null) zone.SetActive(game.AcceptsChips);
+
+        bool anyHeld = false;
         foreach (var c in chips)
         {
             if (c.go == null) continue;
             bool h = IsHeld(c);
+            anyHeld |= h;
             if (h && !c.held) c.held = true;
             else if (!h && c.held) { c.held = false; Released(c); }
             else if (!h && c.go.transform.position.y < game.betCircle.position.y - 0.4f) Home(c);   // fell off the table
         }
+        if (!anyHeld) SyncStacks();
     }
 
     private bool IsHeld(Chip c)
@@ -89,10 +98,11 @@ public class BlackjackChipBetting : MonoBehaviour
     {
         Vector3 p = c.go.transform.position, circle = game.betCircle.position;
         Vector3 flat = p - circle; float h = flat.y; flat.y = 0f;
-        if (flat.magnitude < DropRadius && h > -0.05f && h < 0.35f && game.DropChip(c.value))
+        if (flat.magnitude < DropRadius && h > -0.05f && h < 0.35f && game.DropChip(CasinoBank.ChipValues[c.type]))
         {
-            // the chip joins the bet stack (drawn by the game): a new one comes back to the player's stack
-            Home(c);
+            committed[c.type]++;          // the game draws the bet stack on the circle; this chip leaves your stack
+            chips.Remove(c);
+            Destroy(c.go);
             return;
         }
         Home(c);
@@ -104,50 +114,58 @@ public class BlackjackChipBetting : MonoBehaviour
         c.go.transform.SetPositionAndRotation(c.home, Quaternion.identity);
     }
 
+    // one stack per chip type, as many chips as you own (minus those already bet)
+    private void SyncStacks()
+    {
+        for (int t = 0; t < CasinoBank.ChipTypes; t++)
+        {
+            int want = Mathf.Clamp(CasinoBank.ChipCount(t) - committed[t], 0, MaxShown);
+            int have = chips.FindAll(x => x.type == t && x.go != null).Count;
+            while (have > want) { var c = chips.FindLast(x => x.type == t); chips.Remove(c); if (c.go) Destroy(c.go); have--; }
+            while (have < want) { SpawnChip(t, have); have++; }
+        }
+        chips.RemoveAll(x => x.go == null);
+    }
+
+    private Vector3 StackBase(int t) => game.playerChips.position + side * ((t - (CasinoBank.ChipTypes - 1) / 2f) * 0.065f) + Vector3.up * 0.004f;
+
+    private void SpawnChip(int t, int index)
+    {
+        Vector3 pos = StackBase(t) + Vector3.up * (index * 0.006f);
+        var go = chipPrefab != null ? Instantiate(chipPrefab, pos, Quaternion.identity) : GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        go.name = "BJ_Chip_" + CasinoBank.ChipValues[t];
+        if (chipPrefab == null) go.transform.localScale = new Vector3(0.039f, 0.0017f, 0.039f);
+        var mat = t == 0 ? whiteMat : (game.chipMaterials != null && game.chipMaterials.Length > t - 1 ? game.chipMaterials[t - 1] : null);
+        if (mat != null) foreach (var r in go.GetComponentsInChildren<MeshRenderer>()) r.sharedMaterial = mat;
+        var rb = go.GetComponent<Rigidbody>();
+        if (rb == null) rb = go.AddComponent<Rigidbody>();
+        rb.mass = 0.01f;
+        rb.position = pos;
+        chips.Add(new Chip { go = go, rb = rb, grab = go.GetComponentInChildren<Grabbable>(), type = t, home = pos });
+    }
+
     private void Spawn()
     {
         spawned = true;
-        Transform pc = game.playerChips;
-        Vector3 toPlayer = game.seatEyes.position - game.betCircle.position; toPlayer.y = 0f; toPlayer.Normalize();
-        Vector3 side = Vector3.Cross(Vector3.up, toPlayer);
-        for (int v = 0; v < Values.Length; v++)
-        {
-            Vector3 basePos = pc.position + side * ((v - 1.5f) * 0.07f) + Vector3.up * 0.004f;
-            for (int k = 0; k < PerStack; k++)
-            {
-                Vector3 pos = basePos + Vector3.up * (k * 0.006f);
-                var go = chipPrefab != null ? Instantiate(chipPrefab, pos, Quaternion.identity) : GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                go.name = "BJ_Chip_" + Values[v];
-                go.transform.position = pos;
-                if (chipPrefab == null) go.transform.localScale = new Vector3(0.039f, 0.0017f, 0.039f);
-                var mat = game.chipMaterials != null && game.chipMaterials.Length > v ? game.chipMaterials[v] : null;
-                if (mat != null) foreach (var r in go.GetComponentsInChildren<MeshRenderer>()) r.sharedMaterial = mat;
-                var rb = go.GetComponent<Rigidbody>();
-                if (rb == null) rb = go.AddComponent<Rigidbody>();
-                rb.mass = 0.01f;
-                rb.position = pos;
-                chips.Add(new Chip { go = go, rb = rb, grab = go.GetComponentInChildren<Grabbable>(), value = Values[v], home = pos });
-            }
-            Label(Values[v].ToString(), basePos + Vector3.up * 0.06f, toPlayer, 0.35f);
-        }
+        toPlayer = game.seatEyes.position - game.betCircle.position; toPlayer.y = 0f; toPlayer.Normalize();
+        side = Vector3.Cross(Vector3.up, toPlayer);
+        System.Array.Clear(committed, 0, committed.Length);
+        for (int t = 0; t < CasinoBank.ChipTypes; t++)
+            Label(CasinoBank.ChipValues[t].ToString(), StackBase(t) - toPlayer * 0.0f + Vector3.up * 0.09f, 0.3f, false);
+        SyncStacks();
 
-        // glowing yellow drop zone + text
+        // the player's only betting zone: a glowing yellow circle + text
         zone = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
         zone.name = "BJ_Bet_Zone";
         Destroy(zone.GetComponent<Collider>());
-        zone.transform.SetParent(transform, true);
-        zone.transform.position = game.betCircle.position + Vector3.up * 0.001f;
-        zone.transform.localScale = Vector3.Scale(new Vector3(DropRadius * 2f, 0.0005f, DropRadius * 2f), Inv(transform.lossyScale));
+        zone.transform.position = game.betCircle.position + Vector3.up * 0.0015f;
+        zone.transform.localScale = new Vector3(DropRadius * 2f, 0.0005f, DropRadius * 2f);
         if (game.highlightMaterial != null) zone.GetComponent<MeshRenderer>().sharedMaterial = game.highlightMaterial;
-        var lbl = Label("DROP YOUR CHIPS HERE", game.betCircle.position + toPlayer * (DropRadius + 0.04f) + Vector3.up * 0.003f, toPlayer, 0.3f, flat: true);
+        var lbl = Label("DROP YOUR CHIPS HERE", game.betCircle.position + toPlayer * (DropRadius + 0.04f) + Vector3.up * 0.004f, 0.3f, true);
         lbl.transform.SetParent(zone.transform, true);
     }
 
-    private static Vector3 Inv(Vector3 s) => new Vector3(1f / Mathf.Max(s.x, 1e-4f), 1f / Mathf.Max(s.y, 1e-4f), 1f / Mathf.Max(s.z, 1e-4f));
-
-    private readonly List<GameObject> labels = new List<GameObject>();
-
-    private TextMeshPro Label(string txt, Vector3 pos, Vector3 toPlayer, float size, bool flat = false)
+    private TextMeshPro Label(string txt, Vector3 pos, float size, bool flat)
     {
         var t = new GameObject("BJ_Label_" + txt).AddComponent<TextMeshPro>();
         t.text = txt;
