@@ -112,6 +112,8 @@ public class TableMenu : MonoBehaviour
         Show(null, null);
     }
 
+    private static readonly HashSet<string> HiddenLabels = new HashSet<string> { "BET", "+5", "+25", "+100", "ALL IN" };
+
     private static IEnumerable<MonoBehaviour> Tables()
     {
         foreach (var b in FindObjectsByType<BlackjackTableGame>(FindObjectsSortMode.None)) yield return b;
@@ -153,34 +155,14 @@ public class TableMenu : MonoBehaviour
     private List<Entry> TableEntries(MonoBehaviour t)
     {
         var list = new List<Entry>();
-        if (t is RouletteTableGame rou && rou.IsBetting)
-        {
-            var ids = rou.SpotIds.ToList();
-            if (ids.Count > 0)
-            {
-                spotIndex = Mathf.Clamp(spotIndex, 0, ids.Count - 1);
-                string id = ids[spotIndex];
-                list.Add(new Entry
-                {
-                    label = "BET ON  < " + rou.SpotLabel(id) + " >" + (rou.BetOn(id) > 0 ? "  [" + rou.BetOn(id) + "]" : ""),
-                    action = () => rou.BetChip(ids[spotIndex], chipType),
-                    left_right = d => spotIndex = (spotIndex + d + ids.Count) % ids.Count,
-                });
-                list.Add(new Entry
-                {
-                    label = "CHIP  < " + CasinoBank.ChipValues[chipType] + " >",
-                    action = () => rou.BetChip(ids[spotIndex], chipType),
-                    left_right = d => chipType = Mathf.Clamp(chipType + d, 0, CasinoBank.ChipTypes - 1),
-                });
-            }
-        }
+        // bets are made by grabbing real chips (roulette and blackjack): no bet-amount lines here
         var slots = SlotsOf(t);
         if (slots != null)
             foreach (var slot in slots)
             {
                 if (slot == null || !slot.activeInHierarchy) continue;
                 string label = LabelOf(slot);
-                if (string.IsNullOrEmpty(label)) continue;
+                if (string.IsNullOrEmpty(label) || HiddenLabels.Contains(label)) continue;
                 var go = slot;
                 list.Add(new Entry { label = label, action = () => Press(go) });
             }

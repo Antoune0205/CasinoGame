@@ -269,6 +269,27 @@ public class BlackjackTableGame : MonoBehaviour
         }
     }
 
+    // ================================================================ physical chips (BlackjackChipBetting)
+    public bool AcceptsChips => !InTutorial && (phase == Phase.Betting || phase == Phase.Picking);
+    public int CurrentBet => bet;
+
+    // a real chip dropped on the bet circle
+    public bool DropChip(int value)
+    {
+        if (!AcceptsChips) return false;
+        if (bet + value > CasinoBank.Credits)
+        {
+            message = "Not enough credits for that chip (you have " + CasinoBank.Credits + ").";
+            RefreshUI();
+            return false;
+        }
+        AddBet(value);
+        phase = Phase.Betting;
+        message = "Bet <b>" + bet + "</b>. Drop more chips, or press DEAL.";
+        RefreshUI();
+        return true;
+    }
+
     // ================================================================ bet
 
     private void AddBet(int v)

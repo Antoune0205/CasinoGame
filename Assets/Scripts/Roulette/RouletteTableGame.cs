@@ -406,6 +406,8 @@ public class RouletteTableGame : MonoBehaviour
     public string SpotLabel(string id) => SpotName(id) + " (" + PayText(id) + ")";
     public int BetOn(string id) => Get(id);
     public int Total => TotalBet;
+    public Transform SpotTransform(string id) => spots.TryGetValue(id, out var t) ? t : null;
+    public static string ShortName(string id) => int.TryParse(id, out _) ? id : SpotName(id);
 
     public bool BetChip(string id, int type)
     {
