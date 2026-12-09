@@ -49,8 +49,41 @@ public class VrComfort : MonoBehaviour
                 loco.JumpForce = 0f;
             foreach (var cc in FindObjectsByType<Oculus.Interaction.Locomotion.CharacterController>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 cc.LayerMask = ~0;
-            Debug.Log("[VrComfort] Headset: jump off, collisions with every layer.");
+            Debug.Log("[VrComfort] Headset: jump off, collisions with every layer, wall blocking on.");
+            watchWalls = true;
         }
-        Destroy(gameObject);
+        else Destroy(gameObject);
+    }
+
+    // ------------------------------------------------------------------ walls
+    // Whatever the way of moving (stick, teleport, walking for real in the room), if the head ends up
+    // inside a wall, the player is put back where the head was last outside of it.
+    private bool watchWalls, hasGood;
+    private Vector3 lastGood;
+    private OVRCameraRig rig;
+
+    private void LateUpdate()
+    {
+        if (!watchWalls || CasinoPlayer.Seated) { hasGood = false; return; }
+        if (rig == null) rig = FindAnyObjectByType<OVRCameraRig>();
+        if (rig == null || rig.centerEyeAnchor == null) return;
+        Vector3 head = rig.centerEyeAnchor.position;
+        bool inWall = false;
+        foreach (var c in Physics.OverlapSphere(head, 0.12f, ~0, QueryTriggerInteraction.Ignore))
+            if (IsWall(c)) { inWall = true; break; }
+        if (!inWall) { lastGood = head; hasGood = true; return; }
+        if (!hasGood) return;
+        Vector3 back = lastGood - head;
+        back.y = 0f;
+        rig.transform.position += back;
+    }
+
+    // a wall: static, tall, thin
+    private static bool IsWall(Collider c)
+    {
+        if (c.attachedRigidbody != null) return false;
+        Bounds b = c.bounds;
+        float thin = Mathf.Min(b.size.x, b.size.z), wide = Mathf.Max(b.size.x, b.size.z);
+        return b.size.y > 1.8f && thin < 0.8f && wide > 0.8f;
     }
 }

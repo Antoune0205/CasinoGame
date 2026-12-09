@@ -300,26 +300,20 @@ public class BarInteractive : MonoBehaviour
         OrderSpecial();
     }
 
-    // VR / keyboard: with a VIP chip in your pocket, A (or G) near the barman gives it to him (no need to grab it).
-    private bool lastA;
+    // Keyboard G near the barman (or "VIP SPECIAL" in the bar menu): gives the VIP chip, no need to grab it.
     private void GiveVipChipWithButton()
     {
-        if (busy || !CasinoBank.HasVipChip || barman == null) return;
-        bool press = false;
-        var right = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.RightHand);
-        if (right.isValid)
-        {
-            right.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool a);
-            press = a && !lastA;
-            lastA = a;
-        }
         var kb = UnityEngine.InputSystem.Keyboard.current;
-        if (kb != null && kb.gKey.wasPressedThisFrame) press = true;
-        if (!press) return;
+        if (kb == null || !kb.gKey.wasPressedThisFrame || barman == null) return;
         var h = VrComfort.Head();
         if (h == null) return;
         Vector3 to = barman.position - h.position; to.y = 0f;
-        if (to.magnitude > 3f) return;
+        if (to.magnitude <= 3f) GiveVipChip();
+    }
+
+    public bool GiveVipChip()
+    {
+        if (busy || !CasinoBank.HasVipChip) return false;
         var chip = GameObject.Find("Chip_VIP");
         if (chip != null) Destroy(chip);
         var display = GameObject.Find("VIP_Display");
@@ -327,6 +321,7 @@ public class BarInteractive : MonoBehaviour
         vipChip = null;
         CasinoBank.UseVipChip();
         OrderSpecial();
+        return true;
     }
 
     // Called by the blackout: the player wakes up with a light hangover.

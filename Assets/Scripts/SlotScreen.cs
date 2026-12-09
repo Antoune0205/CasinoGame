@@ -326,7 +326,7 @@ public class SlotScreen : MonoBehaviour
 
     private void HandleShortcuts()
     {
-        if (spinning) return;
+        if (spinning || TableMenu.Active) return;
         var kb = UnityEngine.InputSystem.Keyboard.current;
         ReadXrButtons(out bool xrA, out bool xrB, out float xrStick);
         bool play = (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))

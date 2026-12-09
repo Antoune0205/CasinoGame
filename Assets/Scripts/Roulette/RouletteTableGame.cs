@@ -398,6 +398,46 @@ public class RouletteTableGame : MonoBehaviour
     public void Slot4() => Press(4);
     public void Slot5() => Press(5);
 
+    // ---------------------------------------------------------------- controller betting (TableMenu)
+    // Bets without grabbing: takes a chip of the given type (or the closest available) from the player's stacks
+    // and puts it on the box, exactly as if it had been dropped there.
+    public bool IsBetting => phase == Phase.Betting;
+    public IEnumerable<string> SpotIds => spots.Keys;
+    public string SpotLabel(string id) => SpotName(id) + " (" + PayText(id) + ")";
+    public int BetOn(string id) => Get(id);
+    public int Total => TotalBet;
+
+    public bool BetChip(string id, int type)
+    {
+        if (!spots.ContainsKey(id) || phase != Phase.Betting) return false;
+        if (InTutorial && CurrentStep.action.StartsWith("PLACE_") && CurrentStep.action != "PLACE_" + id)
+        {
+            message = "Put it on <b>" + SpotName(CurrentStep.action.Substring(6)) + "</b> for now.";
+            RefreshUI();
+            return false;
+        }
+        int t = type;
+        if (t < 0 || t >= CasinoBank.ChipTypes || piles[HomeKey(t)].Count == 0)
+        {
+            t = -1;
+            for (int k = 0; k < CasinoBank.ChipTypes; k++) if (piles[HomeKey(k)].Count > 0) { t = k; break; }
+        }
+        if (t < 0) { message = "No chips left in front of you."; RefreshUI(); return false; }
+        var home = piles[HomeKey(t)];
+        var c = home[home.Count - 1];
+        home.RemoveAt(home.Count - 1);
+        c.pile = id;
+        piles[id].Add(c);
+        LayoutPile(HomeKey(t));
+        LayoutPile(id);
+        RecountBets();
+        Click();
+        message = "<b>" + Get(id) + "</b> on " + SpotName(id) + " (pays " + PayText(id) + ").  Total bet <b>" + TotalBet + "</b>. Press SPIN when ready.";
+        if (InTutorial && CurrentStep.action == "PLACE_" + id) NextStep();
+        else RefreshUI();
+        return true;
+    }
+
     // Called by the ray (VR) or a mouse click (desktop mode) on a box: bets are made with chips now, so just a hint.
     public void PickSpot(string id)
     {
