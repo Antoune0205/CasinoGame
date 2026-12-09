@@ -209,8 +209,10 @@ public class TableMenu : MonoBehaviour
     private void Show(string title, List<Entry> entries)
     {
         Active = entries != null && entries.Count > 0;
-        if (table != null && Active) messagePanel.Show(TableMessage(table)); else messagePanel.Hide();
-        if (!Active) { menuPanel.Hide(); return; }
+        if (!Active) { menuPanel.Hide(); messagePanel.Hide(); HideTableScreen(null); return; }
+        ComputeAnchors(title);
+        if (table != null) { messagePanel.ShowAt(TableMessage(table), msgPos, msgRot); HideTableScreen(table); }
+        else { messagePanel.Hide(); HideTableScreen(null); }
 
         // input
         int dy = 0, dx = 0;
@@ -261,7 +263,45 @@ public class TableMenu : MonoBehaviour
         }
         sb.Append("<size=65%><color=#C0C0D0>Stick: choose" + (entries.Any(e => e.left_right != null) ? " (left/right: change)" : "")
                   + "   A: OK" + (table != null ? "   B: leave" : "") + "</color></size>");
-        menuPanel.Show(sb.ToString());
+        menuPanel.ShowAt(sb.ToString(), menuPos, menuRot);
+    }
+
+    // ------------------------------------------------------------------ fixed places for the panels
+    // Computed once when the menu opens (and again if the seat moves, e.g. roulette VIEW): the panels don't move with the head.
+    private Vector3 msgPos, menuPos, anchorFrom;
+    private Quaternion msgRot, menuRot;
+    private string anchorFor;
+
+    private void ComputeAnchors(string title)
+    {
+        Transform eyes = table != null && CasinoPlayer.SeatPose != null ? CasinoPlayer.SeatPose : VrComfort.Head();
+        if (eyes == null) return;
+        if (anchorFor == title && (eyes.position - anchorFrom).sqrMagnitude < 0.25f * 0.25f) return;
+        anchorFor = title;
+        anchorFrom = eyes.position;
+        Vector3 fwd = Vector3.ProjectOnPlane(eyes.forward, Vector3.up).normalized;
+        if (fwd == Vector3.zero) fwd = Vector3.forward;
+        Vector3 right = Vector3.Cross(Vector3.up, fwd);
+        msgPos = eyes.position + fwd * 1.05f + Vector3.up * 0.22f;            // above the table, beyond the cards
+        menuPos = eyes.position + fwd * 0.7f + right * 0.42f - Vector3.up * 0.2f;
+        msgRot = Quaternion.LookRotation(msgPos - eyes.position, Vector3.up);
+        menuRot = Quaternion.LookRotation(menuPos - eyes.position, Vector3.up);
+    }
+
+    // the table's own screen is replaced by the panel: hidden while seated (no double text)
+    private MonoBehaviour hiddenTable;
+    private void HideTableScreen(MonoBehaviour t)
+    {
+        if (t == hiddenTable) return;
+        SetScreens(hiddenTable, true);
+        SetScreens(t, false);
+        hiddenTable = t;
+    }
+
+    private static void SetScreens(MonoBehaviour t, bool on)
+    {
+        if (t is BlackjackTableGame b) { if (b.screen) b.screen.enabled = on; if (b.screenMirror) b.screenMirror.enabled = on; }
+        else if (t is RouletteTableGame r) { if (r.screen) r.screen.enabled = on; }
     }
 
     // the table's own screen text (and the totals for the blackjack), shown on a readable panel
@@ -269,12 +309,6 @@ public class TableMenu : MonoBehaviour
     {
         TextMeshPro screen = t is BlackjackTableGame b ? b.screen : t is RouletteTableGame r ? r.screen : null;
         string msg = screen != null ? screen.text : "";
-        if (t is BlackjackTableGame bj)
-        {
-            string you = Visible(bj.playerTotal), dealer = Visible(bj.dealerTotal);
-            if (you != null || dealer != null)
-                msg += "\n<size=120%><color=#7CFC7C>YOU " + (you ?? "-") + "</color>     <color=#FF8080>DEALER " + (dealer ?? "-") + "</color></size>";
-        }
         return msg;
     }
 

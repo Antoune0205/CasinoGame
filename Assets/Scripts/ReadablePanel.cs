@@ -60,6 +60,17 @@ public class ReadablePanel : MonoBehaviour
         Follow(first);
     }
 
+    // fixed panel (doesn't move with the head): placed once at a given spot, turned to the given rotation
+    public void ShowAt(string text, Vector3 position, Quaternion rotation)
+    {
+        if (string.IsNullOrEmpty(text)) { Hide(); return; }
+        gameObject.SetActive(true);
+        label.text = text;
+        Vector2 pref = label.GetPreferredValues(text, width - 48f, 0f);
+        rect.sizeDelta = new Vector2(width, pref.y + 36f);
+        transform.SetPositionAndRotation(position, rotation);
+    }
+
     public void Hide() { if (gameObject.activeSelf) gameObject.SetActive(false); }
 
     private void Follow(bool snap)

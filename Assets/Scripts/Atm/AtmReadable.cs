@@ -27,7 +27,7 @@ public class AtmReadable : MonoBehaviour
     private void Awake()
     {
         atm = GetComponent<AtmMachine>();
-        panel = ReadablePanel.Create("ATM_Panel", 720f, 26f, new Vector3(0f, -0.05f, 1.0f), TMPro.TextAlignmentOptions.Left);
+        panel = ReadablePanel.Create("ATM_Panel", 1100f, 40f, Vector3.zero, TMPro.TextAlignmentOptions.Left);
     }
 
     private void OnDestroy() { if (panel != null) Destroy(panel.gameObject); }
@@ -35,6 +35,10 @@ public class AtmReadable : MonoBehaviour
     private void LateUpdate()
     {
         if (atm == null || atm.Screen == null) { panel.Hide(); return; }
-        panel.Show(atm.Screen.text);
+        // the panel takes the place of the ATM screen (fixed, 2 cm in front of it); the old text is hidden
+        var scr = atm.Screen;
+        if (scr.enabled) scr.enabled = false;
+        Vector3 pos = scr.transform.position - scr.transform.forward * 0.02f;
+        panel.ShowAt(scr.text, pos, scr.transform.rotation);
     }
 }
