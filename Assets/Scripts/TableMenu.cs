@@ -28,7 +28,7 @@ public class TableMenu : MonoBehaviour
         public System.Action<int> left_right;   // optional: value changed with stick left/right
     }
 
-    private TextMeshPro text;
+    private ReadablePanel menuPanel, messagePanel;
     private int selected;
     private float stickCooldown;
     private bool lastA, lastB;
@@ -57,19 +57,17 @@ public class TableMenu : MonoBehaviour
 
     private void Awake()
     {
-        text = new GameObject("TableMenu_Text").AddComponent<TextMeshPro>();
-        text.transform.SetParent(transform, false);
-        text.fontSize = 0.45f;
-        text.alignment = TextAlignmentOptions.Left;
-        text.color = Color.white;
-        text.richText = true;
-        text.outlineWidth = 0.2f;
-        text.outlineColor = new Color32(0, 0, 0, 255);
-        text.rectTransform.sizeDelta = new Vector2(0.75f, 0.6f);
-        text.gameObject.SetActive(false);
+        // menu: right, a bit low; table messages: straight ahead, at eye height (letters ~3 cm at ~0.9 m)
+        menuPanel = ReadablePanel.Create("TableMenu_Panel", 420f, 30f, new Vector3(0.32f, -0.22f, 0.8f), TextAlignmentOptions.Left);
+        messagePanel = ReadablePanel.Create("TableMessage_Panel", 620f, 30f, new Vector3(-0.08f, 0.02f, 0.95f), TextAlignmentOptions.Center);
     }
 
-    private void OnDestroy() { Active = false; }
+    private void OnDestroy()
+    {
+        Active = false;
+        if (menuPanel != null) Destroy(menuPanel.gameObject);
+        if (messagePanel != null) Destroy(messagePanel.gameObject);
+    }
 
     // ------------------------------------------------------------------ which menu?
     private void Update()
@@ -211,8 +209,8 @@ public class TableMenu : MonoBehaviour
     private void Show(string title, List<Entry> entries)
     {
         Active = entries != null && entries.Count > 0;
-        text.gameObject.SetActive(Active);
-        if (!Active) return;
+        if (table != null && Active) messagePanel.Show(TableMessage(table)); else messagePanel.Hide();
+        if (!Active) { menuPanel.Hide(); return; }
 
         // input
         int dy = 0, dx = 0;
@@ -257,22 +255,31 @@ public class TableMenu : MonoBehaviour
         for (int i = 0; i < entries.Count; i++)
         {
             bool sel = i == selected;
-            sb.Append(sel ? "<mark=#FFD24A55><color=#FFFFFF><b>> " : "<mark=#00000088>   ")
+            sb.Append(sel ? "<color=#FFD24A>> " : "<color=#D8D8E0>   ")
               .Append(entries[i].label)
-              .Append(sel ? " </b></color></mark>\n" : " </mark>\n");
+              .Append("</color>\n");
         }
         sb.Append("<size=65%><color=#C0C0D0>Stick: choose" + (entries.Any(e => e.left_right != null) ? " (left/right: change)" : "")
                   + "   A: OK" + (table != null ? "   B: leave" : "") + "</color></size>");
-        text.text = sb.ToString();
-
-        // floating in front of the eyes, a bit low, turned towards them
-        var head = VrComfort.Head();
-        Vector3 fwd = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
-        if (fwd == Vector3.zero) fwd = Vector3.forward;
-        Vector3 target = head.position + fwd * 0.75f - Vector3.up * 0.28f + Vector3.Cross(Vector3.up, fwd) * 0.18f;
-        transform.position = Vector3.Lerp(transform.position, target, transform.position == Vector3.zero ? 1f : Time.deltaTime * 4f);
-        transform.rotation = Quaternion.LookRotation(transform.position - head.position, Vector3.up);
+        menuPanel.Show(sb.ToString());
     }
+
+    // the table's own screen text (and the totals for the blackjack), shown on a readable panel
+    private static string TableMessage(MonoBehaviour t)
+    {
+        TextMeshPro screen = t is BlackjackTableGame b ? b.screen : t is RouletteTableGame r ? r.screen : null;
+        string msg = screen != null ? screen.text : "";
+        if (t is BlackjackTableGame bj)
+        {
+            string you = Visible(bj.playerTotal), dealer = Visible(bj.dealerTotal);
+            if (you != null || dealer != null)
+                msg += "\n<size=120%><color=#7CFC7C>YOU " + (you ?? "-") + "</color>     <color=#FF8080>DEALER " + (dealer ?? "-") + "</color></size>";
+        }
+        return msg;
+    }
+
+    private static string Visible(TextMeshPro t) =>
+        t != null && t.gameObject.activeInHierarchy && !string.IsNullOrWhiteSpace(t.text) ? t.text : null;
 
     private static float Flat(Vector3 v) { v.y = 0f; return v.magnitude; }
 }

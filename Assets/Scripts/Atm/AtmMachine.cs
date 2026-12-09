@@ -7,6 +7,7 @@ using UnityEngine;
 public class AtmMachine : MonoBehaviour
 {
     [SerializeField] private TextMeshPro screen;      // big screen
+    public TextMeshPro Screen => screen;
     [SerializeField] private AudioSource keyAudio;    // key beeps (spatial)
     [SerializeField] private AudioSource resultAudio; // success / error sound (spatial)
     [SerializeField] private AudioClip successClip;   // e.g. a chime
