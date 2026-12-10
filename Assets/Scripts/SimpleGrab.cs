@@ -29,6 +29,17 @@ public class SimpleGrab : MonoBehaviour
     private static readonly HashSet<Rigidbody> heldBodies = new HashSet<Rigidbody>();
     public static bool IsHeld(Rigidbody rb) => rb != null && heldBodies.Contains(rb);
 
+    // While a chip is held, the ray of that controller aims where it will be dropped
+    // (the roulette boxes are too far to reach seated: aim at the box and release the trigger).
+    private static readonly Dictionary<Rigidbody, Transform> aimOf = new Dictionary<Rigidbody, Transform>();
+    public static bool TryGetAim(Rigidbody rb, out Ray ray)
+    {
+        ray = default;
+        if (rb == null || !aimOf.TryGetValue(rb, out var a) || a == null) return false;
+        ray = new Ray(a.position, a.forward);
+        return true;
+    }
+
     private readonly Hand left = new Hand { node = UnityEngine.XR.XRNode.LeftHand };
     private readonly Hand right = new Hand { node = UnityEngine.XR.XRNode.RightHand };
     private OVRCameraRig rig;
@@ -46,6 +57,7 @@ public class SimpleGrab : MonoBehaviour
     private static void Spawn()
     {
         heldBodies.Clear();
+        aimOf.Clear();
         if (FindAnyObjectByType<OVRCameraRig>() == null) return;
         new GameObject("[SimpleGrab]").AddComponent<SimpleGrab>();
     }
@@ -71,7 +83,7 @@ public class SimpleGrab : MonoBehaviour
         }
         bool down = trig;   // grab = TRIGGER (top button) on both controllers
 
-        if (h.held == null) Aim(h, anchor); else if (h.line != null) h.line.enabled = false;
+        if (h.held == null) Aim(h, anchor); else HeldAim(h, anchor);
         if (down && !h.was && h.held == null) TryCatch(h, anchor);
 
         // ATM: aim at a key with the ray and press the GRIP (inner button)
@@ -120,6 +132,25 @@ public class SimpleGrab : MonoBehaviour
             h.localRot = Quaternion.Inverse(anchor.rotation) * best.rotation;
         }
         heldBodies.Add(best);
+        aimOf[best] = anchor;
+    }
+
+    // holding something: a light blue ray shows where it will land if you release over a table zone
+    private void HeldAim(Hand h, Transform anchor)
+    {
+        if (h.line == null) h.line = MakeLine(h.node == UnityEngine.XR.XRNode.LeftHand ? "Grab_Ray_Left" : "Grab_Ray_Right");
+        h.target = null;
+        h.key = null;
+        Vector3 o = anchor.position, d = anchor.forward;
+        float end = RayLength;
+        foreach (var hit in Physics.RaycastAll(o, d, RayLength, ~0, QueryTriggerInteraction.Ignore))
+            if (hit.rigidbody != h.held && hit.distance < end) end = hit.distance;
+        h.line.enabled = true;
+        h.line.SetPosition(0, o);
+        h.line.SetPosition(1, o + d * end);
+        var c = new Color(0.3f, 0.85f, 1f, 1f);
+        h.line.startColor = c; h.line.endColor = c;
+        h.line.widthMultiplier = 0.004f;
     }
 
     // the ray: thin white line, yellow when it points at something that can be grabbed
@@ -178,6 +209,7 @@ public class SimpleGrab : MonoBehaviour
         var rb = h.held;
         h.held = null;
         heldBodies.Remove(rb);
+        if (rb != null) aimOf.Remove(rb);
         if (rb == null) return;
         // laid down, not thrown: upright and without speed
         rb.rotation = Quaternion.Euler(0f, rb.rotation.eulerAngles.y, 0f);

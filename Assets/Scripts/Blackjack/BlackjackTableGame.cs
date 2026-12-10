@@ -183,14 +183,21 @@ public class BlackjackTableGame : MonoBehaviour
 
     private void LateUpdate()
     {
-        // the totals always turn towards the player
-        Camera cam = PlayerCamera();
-        if (cam == null) return;
+        // the totals always turn towards the player's eyes (the headset's centre eye in VR:
+        // the camera with the highest depth is not always the one the player sees through)
+        Transform eyes = VrComfort.Head();
+        if (eyes == null) { var cam = PlayerCamera(); eyes = cam != null ? cam.transform : null; }
+        if (eyes == null) return;
         foreach (var t in new[] { playerTotal, dealerTotal })
         {
             if (t == null) continue;
             Transform badge = BadgeOf(t);
-            Vector3 d = badge.position - cam.transform.position;
+            if (badge != t.transform)   // text 8 mm in front of its dark background: no flicker between them
+            {
+                var lp = t.transform.localPosition;
+                if (lp.z > -0.008f) t.transform.localPosition = new Vector3(lp.x, lp.y, -0.008f);
+            }
+            Vector3 d = badge.position - eyes.position;
             if (d.sqrMagnitude > 1e-4f) badge.rotation = Quaternion.LookRotation(d);
         }
     }
@@ -255,7 +262,11 @@ public class BlackjackTableGame : MonoBehaviour
             case "+25": AddBet(25); break;
             case "+100": AddBet(100); break;
             case "ALLIN": SetBet(CasinoBank.Credits / 5 * 5); break;
-            case "CLEAR": ClearBet(true); RefreshUI(); break;
+            case "CLEAR":
+                ClearBet(true);
+                if (phase == Phase.Betting) message = "Your chips are back in front of you. Drop chips in the yellow circle.";
+                RefreshUI();
+                break;
             case "OK":
                 EnterBetting(bet > 0 ? "Bet " + bet + ". Press DEAL to play." : "No bet yet. Drop chips in the yellow circle.");
                 break;
@@ -738,6 +749,7 @@ public class BlackjackTableGame : MonoBehaviour
             case Phase.Betting:
                 // bets are made with the real chips (BlackjackChipBetting): no BET / RULES buttons here
                 if (bet > 0 && bet <= c) list.Add("DEAL");
+                if (bet > 0) list.Add("CLEAR");   // take your chips back (Y)
                 list.Add("LEAVE");
                 break;
             case Phase.Picking:

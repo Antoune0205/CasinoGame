@@ -32,6 +32,7 @@ public class BlackjackChipBetting : MonoBehaviour
         public int type;
         public Vector3 home;
         public bool held;
+        public bool aimIn;   // VR: the controller ray points into the bet circle while the chip is held
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -78,6 +79,7 @@ public class BlackjackChipBetting : MonoBehaviour
             if (c.go == null) continue;
             bool h = IsHeld(c);
             anyHeld |= h;
+            if (h) c.aimIn = AimInCircle(c);
             if (h && !c.held) c.held = true;
             else if (!h && c.held) { c.held = false; Released(c); }
             else if (!h && c.go.transform.position.y < game.betCircle.position.y - 0.4f) Home(c);   // fell off the table
@@ -95,11 +97,21 @@ public class BlackjackChipBetting : MonoBehaviour
         return false;
     }
 
+    private bool AimInCircle(Chip c)
+    {
+        if (!SimpleGrab.TryGetAim(c.rb, out Ray ray)) return false;
+        var plane = new Plane(Vector3.up, game.betCircle.position);
+        if (!plane.Raycast(ray, out float d) || d > 3f) return false;
+        Vector3 p = ray.GetPoint(d) - game.betCircle.position; p.y = 0f;
+        return p.magnitude < DropRadius;
+    }
+
     private void Released(Chip c)
     {
         Vector3 p = c.go.transform.position, circle = game.betCircle.position;
         Vector3 flat = p - circle; float h = flat.y; flat.y = 0f;
-        if (flat.magnitude < DropRadius && h > -0.05f && h < 0.35f && game.DropChip(CasinoBank.ChipValues[c.type]))
+        bool aimed = c.aimIn; c.aimIn = false;
+        if ((flat.magnitude < DropRadius && h > -0.05f && h < 0.35f || aimed) && game.DropChip(CasinoBank.ChipValues[c.type]))
         {
             committed[c.type]++;          // the game draws the bet stack on the circle; this chip leaves your stack
             chips.Remove(c);
